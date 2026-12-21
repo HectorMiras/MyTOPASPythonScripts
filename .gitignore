@@ -1,7 +1,10 @@
 # ignore all .bak files
  *bak
 
-/__pycache__/
+# __pycache__ at any depth: the leading slash only anchored this to the repo root, so the
+# nested ones under ChronoRepair-HM stayed tracked.
+__pycache__/
+*.pyc
 /.idea/
 /venv/
 /ChronoRepair-HM/temp/
