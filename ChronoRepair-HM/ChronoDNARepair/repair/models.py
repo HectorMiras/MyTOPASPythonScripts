@@ -95,6 +95,30 @@ class CellModel:
             if self.mitoticCatastropheMode not in ('per_mitosis', 'per_misrejoin'):
                 raise ValueError("mitoticCatastropheMode must be 'per_mitosis' or 'per_misrejoin', "
                                  f"got {self.mitoticCatastropheMode!r}")
+            # How far back each checkpoint integrates the DSB count, in SECONDS. -- HM
+            #
+            # With a window of 0 the checkpoint compares the instantaneous count at the single
+            # instant its stage transition falls due, which is the behaviour of every run before
+            # this parameter existed. While damage is being delivered that count swings from step to
+            # step, so the verdict depends on where in the swing the cycle clock happens to expire.
+            # A window > 0 compares a time-weighted mean over [t-window, t] instead, which is what a
+            # signalling pathway with a finite response time actually integrates.
+            #
+            # The two checkpoints get separate windows because they respond at different speeds:
+            # the G1/S checkpoint is slowly activated and the G2/M checkpoint quickly (Deckbar,
+            # Jeggo & Löbrich, Crit Rev Biochem Mol Biol 2011).
+            if pars is None or 'checkpointIntegrationWindowG1S' not in pars:
+                self.checkpointIntegrationWindowG1S = 0.0
+            else:
+                self.checkpointIntegrationWindowG1S = float(pars['checkpointIntegrationWindowG1S'])
+            if pars is None or 'checkpointIntegrationWindowG2M' not in pars:
+                self.checkpointIntegrationWindowG2M = 0.0
+            else:
+                self.checkpointIntegrationWindowG2M = float(pars['checkpointIntegrationWindowG2M'])
+            for _k, _v in (('checkpointIntegrationWindowG1S', self.checkpointIntegrationWindowG1S),
+                           ('checkpointIntegrationWindowG2M', self.checkpointIntegrationWindowG2M)):
+                if _v < 0 or not np.isfinite(_v):
+                    raise ValueError(f"{_k} must be a finite number of seconds >= 0, got {_v}")
             # Times for death times
             if pars is None or 'mu_necrosis' not in pars: self.mu_necrosis = 2.0
             else: self.mu_necrosis = pars['mu_necrosis']

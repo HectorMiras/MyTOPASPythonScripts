@@ -62,15 +62,16 @@ class ExperimentConfig:
     # ---------------------------------------------------------------- helpers
 
     def _get(self, section, key, cast=str, default=None):
-        if not self._p.has_section(section):
-            if default is not None:
-                return default
-            raise ConfigError(f"Missing section [{section}] in {self.path}")
-        if not self._p.has_option(section, key):
-            if default is not None:
-                return default
-            raise ConfigError(f"Missing key '{key}' in section [{section}] of {self.path}")
-        raw = self._p.get(section, key).strip()
+        # A default falls through to the same cast as a value read from the file, so that a numeric
+        # default does not come back as the string it is written as. -- HM
+        if not self._p.has_section(section) or not self._p.has_option(section, key):
+            if default is None:
+                if not self._p.has_section(section):
+                    raise ConfigError(f"Missing section [{section}] in {self.path}")
+                raise ConfigError(f"Missing key '{key}' in section [{section}] of {self.path}")
+            raw = str(default).strip()
+        else:
+            raw = self._p.get(section, key).strip()
         try:
             if cast is bool:
                 if raw.lower() not in ('true', 'false', 'yes', 'no', '1', '0'):
@@ -92,8 +93,8 @@ class ExperimentConfig:
                               f"{sorted(_VALID[kind])}")
         return canonical[value.lower()]
 
-    def _positive(self, section, key, cast=float, allow_zero=False):
-        v = self._get(section, key, cast)
+    def _positive(self, section, key, cast=float, allow_zero=False, default=None):
+        v = self._get(section, key, cast, default)
         if v < 0 or (v == 0 and not allow_zero):
             raise ConfigError(f"[{section}] {key} must be {'>= 0' if allow_zero else '> 0'}, got {v}")
         return v
@@ -251,10 +252,29 @@ class ExperimentConfig:
             thresholds[key] = base * factor
             self.thresholdBreakdown.append((key, base, factorName, factor, base * factor))
 
+        # The checkpoints test necrosis -> apoptosis -> arrest in that order, so a non-monotone set
+        # of thresholds silently makes a branch unreachable instead of failing. -- HM
+        for ck in ('G1S', 'G2M'):
+            nec = thresholds[f"damageThresholdForNecrosisAt{ck}"]
+            apo = thresholds[f"damageThresholdForApoptosisAt{ck}"]
+            arr = thresholds[f"damageThresholdForArrestAt{ck}"]
+            if not (nec > apo > arr):
+                raise ConfigError(
+                    f"[thresholds] the {ck} thresholds must satisfy necrosis > apoptosis > arrest "
+                    f"after the factors are applied, or the later branches become unreachable; got "
+                    f"necrosis={nec:g}, apoptosis={apo:g}, arrest={arr:g}")
+
         self.qMitoticCatastrophe = self._mitoticCatastropheLethality()
         # When the lethality of each misrejoin is drawn; see CellModel.mitoticCatastropheMode.
         self.mitoticCatastropheMode = self._choice('mitotic_catastrophe', 'mode',
                                                    'mitotic_catastrophe_mode', 'per_mitosis')
+        # How far back each checkpoint integrates the DSB count, in hours in the file and seconds
+        # in the model. Optional, defaulting to 0, which is the instantaneous comparison every run
+        # before this parameter did.
+        self.integrationWindowG1S = self._positive('checkpoint', 'integration_window_G1S_h',
+                                                   allow_zero=True, default='0') * 3600
+        self.integrationWindowG2M = self._positive('checkpoint', 'integration_window_G2M_h',
+                                                   allow_zero=True, default='0') * 3600
 
         pars = {
             'cycling': True,
@@ -276,6 +296,8 @@ class ExperimentConfig:
             'sigma_mitoticcat': 0.75, 'unit_mitoticcat': 'h',
             'oxygen_concentration': self._positive('cell_cycle', 'oxygen_concentration', allow_zero=True),
             'mitoticCatastropheMode': self.mitoticCatastropheMode,
+            'checkpointIntegrationWindowG1S': self.integrationWindowG1S,
+            'checkpointIntegrationWindowG2M': self.integrationWindowG2M,
         }
         pars.update(thresholds)
         self.doublingTime = tDup

@@ -71,6 +71,24 @@ problems, the two proposed changes (A: integrate the damage the checkpoint sees;
 checkpoint hold the cell), and the literature values for its parameters with references. Read it
 before changing anything about checkpoints, thresholds or mitotic catastrophe.
 
+## What the checkpoints compare
+
+`cellpars['checkpointIntegrationWindowG1S']` and `...G2M` (seconds; INI `[checkpoint]
+integration_window_G1S_h` / `_G2M_h`, hours) set how far back each checkpoint integrates the DSB
+count. **0 is the default** and compares the instantaneous count, which is what every run before
+this parameter did; a window > 0 compares a time-weighted mean over `[t-window, t]`, computed by
+`RunManager._IntegratedDSB` from the history that `_RecordDamageHistory` appends every step
+(every step whatever the stage, so a passage through S or M cannot break the window).
+
+Two windows, not one: the G1/S checkpoint is slowly activated and the G2/M checkpoint quickly. The
+I-125 configuration sets 4 h and 1 h; see `docs/modelo_destino_celular.md` §5.2.
+
+The mean is time-weighted because this grid changes resolution (1 h, then 3 h, then 12 h); an
+arithmetic mean over the points in the window would misweight them.
+
+The thresholds are tested in the order necrosis, apoptosis, arrest, so arrest must stay below
+apoptosis or its branch is unreachable. `experiment_config.py` rejects a non-monotone set on load.
+
 ## When the mitotic-catastrophe die is cast
 
 `cellpars['mitoticCatastropheMode']` (INI: `[mitotic_catastrophe] mode`) chooses this; both modes

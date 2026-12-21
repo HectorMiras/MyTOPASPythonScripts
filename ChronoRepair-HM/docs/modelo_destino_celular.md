@@ -225,24 +225,31 @@ Detallados en `../CLAUDE.md`. Los que afectan a este modelo:
 
 ## 4. Propuestas de mejora
 
-### Propuesta A — que el punto de control integre el daño
+### Propuesta A — que el punto de control integre el daño — **IMPLEMENTADA (2026-12-22)**
 
-Comparar contra una **media temporal del recuento de DSB sobre una ventana τ** en lugar del valor
-instantáneo. Nuevo parámetro con `τ = 0` por defecto, que reproduce exactamente el comportamiento
-actual.
+El punto de control compara una **media del recuento de DSB ponderada en el tiempo sobre una ventana
+τ** en lugar del valor instantáneo.
 
-Implementación: una cola de `(tiempo, numDSB)` en `RunManager`; `EvaluateCheckpoint` usa la media
-ponderada en el tiempo sobre `[t-τ, t]`.
+**Son dos ventanas, no una.** La literatura da tiempos de respuesta distintos para cada punto de
+control (§5.2): el G1/S «se activa lentamente», el G2/M «se activa rápidamente». Una sola ventana
+habría borrado esa asimetría.
 
-**A favor.** Mínima, genérica, con un valor por defecto inocuo. τ tiene significado físico: el
-tiempo de respuesta de la señalización ATM/p53. Una célula no se compromete a apoptosis por un pico
-de DSB que repara en una hora.
+| pieza | dónde |
+|---|---|
+| `checkpointIntegrationWindowG1S` / `...G2M`, en segundos, validadas finitas y ≥ 0 | `models.py` |
+| `_RecordDamageHistory` y `_IntegratedDSB` | `running.py` |
+| `[checkpoint] integration_window_G1S_h` / `_G2M_h`, en horas, opcionales | INI |
 
-**En contra.** El veredicto se sigue aplicando en un instante único; sólo suaviza la magnitud
-comparada. Es paliativo. Y como los umbrales de DSB explican el ~10% de las muertes, moverá poco la
-SF: lo que gana es que el mecanismo pase a ser defendible.
+El historial se registra **en cada paso, sea cual sea el estadio**, para que un paso por S o M no
+rompa la ventana. La media es **ponderada en el tiempo**, no aritmética: en esta rejilla los pasos
+valen 1 h, 3 h o 12 h, y una media aritmética los pesaría mal.
 
-**Parámetros nuevos:** uno (τ, o dos si se quiere distinta ventana en G1/S y G2/M).
+**Verificación.** Ocho pruebas unitarias del cálculo, incluida una rejilla no uniforme (12 h a 3 DSB
+y 1 h a 27, ventana de 4 h → 9,0 ponderada frente a 15,0 aritmética): 8/8. Con ventanas a 0,
+**0 diferencias sobre 80 células** frente a la captura de referencia.
+
+**Límite que conserva.** El veredicto se sigue aplicando en un instante único; A sólo suaviza la
+magnitud comparada. Es paliativa respecto de §3.1, no curativa.
 
 ### Propuesta C — que el punto de control sea un punto de control de verdad
 
@@ -387,18 +394,51 @@ capacidad de **saltarse el arresto del ciclo**, frente a líneas como T47D, much
 
 ## 6. Resumen de parámetros
 
-| parámetro | valor actual | literatura | acción propuesta |
+Valores vigentes en `examples/I125_cellsnp_exposure.ini` tras la actualización del 2026-12-22.
+
+| parámetro | antes | ahora | fundamento |
 |---|---|---|---|
-| `arrest_G2M` | 5,0 | **10–20 DSB** | subir a ~15 |
-| umbral de liberación G2/M | — | ≈ el mismo, 10–20 | fijar por debajo sólo lo justo para evitar oscilación |
-| `apoptosis_G2M` | 11,2 | — | revisar: hoy está por debajo del umbral de arresto publicado |
-| `necrosis_G2M` | 17,6 | — | revisar junto con el anterior |
-| `arrest_G1S` | 8,0 | control lento (4–6 h) y mal mantenido ≥ 2 Gy | decidir si procede en línea p53-mutada |
-| `apoptosis_G1S` / `necrosis_G1S` | 19,6 / 22,0 | — | ídem |
-| tolerancia de retención (C) | — | no publicada | 24–48 h, fijada por validación |
-| ventana de integración τ (A) | — | respuesta ATM/p53, orden 1–2 h | 0 por defecto |
-| `q` | 0,0783 sobre todas las malas reuniones | 0,5 sobre intercambios asimétricos | contar `ChromosomeID` y usar 0,5 |
-| `mitoticCatastropheMode` | `per_mitosis` | — | resuelto; `per_misrejoin` es el correcto, exige recalibrar q |
+| `arrest_G2M` | 5,0 | **15,0** | 10–20 DSB publicados (§5.1) |
+| `apoptosis_G2M` | 11,2 | **33,6** | sin cifra publicada: conserva su razón 1,6× al umbral de arresto |
+| `necrosis_G2M` | 17,6 | **52,8** | ídem, razón 3,2× |
+| ventana G1/S | — | **4 h** | activación lenta, 4–6 h (§5.2) |
+| ventana G2/M | — | **1 h** | «se activa rápidamente» (§5.2) |
+| `arrest_G1S` | 8,0 | 8,0 *(sin cambio)* | la limitación publicada es un retardo, no un umbral |
+| `apoptosis_G1S` / `necrosis_G1S` | 19,6 / 22,0 | sin cambio | **decisión abierta**: p53 R280K (§3.4, §5.6) |
+| `q` | 0,0783 | 0,0783 *(sin cambio)* | ver nota abajo |
+| `mitoticCatastropheMode` | `per_mitosis` | **`per_misrejoin`** | §3.5 |
+| tiempo de duplicación | 65 h | 65 h | **medido experimentalmente, no se toca** |
+| tolerancia de retención (C) | — | — | no publicada; 24–48 h fijada por validación |
+
+**Por qué el orden de los umbrales G2/M obligó a subir los de muerte.** Las comprobaciones corren en
+orden necrosis → apoptosis → arresto, así que con el arresto a 15 y la apoptosis a 11,2 la rama de
+arresto quedaba **inalcanzable**. El cargador valida ahora esa monotonía en ambos puntos de control y
+rechaza en la carga un conjunto que la rompa.
+
+**Por qué `q` no se tocó.** El 0,5 de §5.5 sólo tiene sentido aplicado a los intercambios
+intercromosómicos, y eso exige contar `ChromosomeID`: es cambio de código, no de parámetro. Además,
+empíricamente ya no hace falta mover `q` (ver abajo).
+
+### Contraste con el valor experimental
+
+**Objetivo: SF = 0,56 a 0 mg/mL y 3,55 Gy** (dato del usuario, 2026-12-22). Cuatro configuraciones,
+240 células cada una sobre med0-cell0, modo `per_misrejoin`, semillas idénticas:
+
+| configuración | SF | desvío | |
+|---|---|---|---|
+| ventanas 0 + umbrales viejos | 0,5042 | −0,056 | 1,7 σ |
+| ventanas 0 + umbrales nuevos | 0,5333 | −0,027 | 0,8 σ |
+| ventanas 4 h/1 h + umbrales viejos | 0,4958 | −0,064 | 2,0 σ |
+| **ventanas 4 h/1 h + umbrales nuevos (vigente)** | **0,5208** | **−0,039** | **1,2 σ** |
+
+- **Los umbrales de la literatura acercan al dato**, +0,03 en ambos casos: con el arresto a 15 y las
+  muertes por encima de 33, el punto de control G2/M casi deja de matar.
+- **Las ventanas alejan ligeramente**, −0,012. *No era lo previsto*: integrar recorta los picos, pero
+  también rellena los valles, y como el daño sube durante la irradiación la media de las horas
+  previas puede superar al valor instantáneo del juicio. El efecto es del orden de la incertidumbre,
+  así que de aquí no se concluye dirección.
+- **`q` no necesita reajuste apreciable.** Con `per_misrejoin` y `q = 0,0783` el modelo queda a
+  0,8–1,2 σ del dato. El error grande no era `q`, era el modo (§3.5).
 
 ### Objetivos de validación
 
@@ -407,14 +447,14 @@ Cantidades que el modelo debería reproducir, en lugar de recibir como entrada:
 1. **~4 h de retraso en G2 a 3,55 Gy** (de 1,1 h/Gy).
 2. **Liberación del control G2/M con 10–20 DSB aún presentes.**
 3. Fracción de células que nunca completan una mitosis (hoy 41 de 80).
-4. SF experimental, que el usuario mide por separado.
+4. SF experimental: **0,56 a 0 mg/mL y 3,55 Gy**; el modelo vigente da 0,5208 ± 0,032 (1,2 σ).
 
 ### Prioridad recomendada
 
-1. Subir `arrest_G2M` a ~15 y decidir qué hacer con el control G1/S dada la mutación p53. Son dos
-   cambios de configuración, sin tocar código, ambos con respaldo publicado.
+1. ~~Subir `arrest_G2M` a ~15~~ — hecho. Queda decidir qué hacer con el control G1/S dada la
+   mutación p53: es el único punto pendiente de criterio.
 2. Contar los intercambios intercromosómicos vía `ChromosomeID` para fundamentar `q`.
-3. Propuesta A, con τ = 0 por defecto.
+3. ~~Propuesta A~~ — hecha.
 4. Propuesta C, sólo si se dispone de datos que acoten la tolerancia (fracción de células arrestadas
    en el tiempo, cinética de la primera mitosis).
 

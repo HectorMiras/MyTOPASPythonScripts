@@ -216,6 +216,7 @@ class RunManager:
         # Defined here as well as per run, so any driver that reaches the checkpoint without going
         # through Run() still finds it. -- HM
         self.nLethalMisrepair = 0
+        self.damageHistory = []
 
     def InitializeNewRun(self):
         self.betracks = []
@@ -327,6 +328,8 @@ class RunManager:
             self.chromosomeAberrations = []
             # How many of those misrejoins were drawn as lethal, in 'per_misrejoin' mode. -- HM
             self.nLethalMisrepair = 0
+            # (time, numDSB) for the checkpoint integration window. -- HM
+            self.damageHistory = []
             self.currentrun += 1
             self.messages.append('Cell ' + str(self.currentrun) + ' of ' + str(self.TotalRuns) + '...')
             if verbose > 0:
@@ -425,6 +428,7 @@ class RunManager:
         if self.CellActivated:
             self.DoCellCycle()
         self.UpdateDamageMaps()
+        self._RecordDamageHistory()
         if DSB in self.outputs:
             self.DSBEvolution()
         if FOCI in self.outputs:
@@ -549,13 +553,70 @@ class RunManager:
                         if np.random.rand() < p:
                             self.betracks[i].GetLastStep().IsHeterochromatin = True
 
+    def _RecordDamageHistory(self):
+        """Append (time, numDSB) and drop what has fallen out of the longest integration window.
+
+        Recorded every step, whatever the stage, so the window is never broken by a passage through
+        S or M. Costs nothing when the windows are 0: the list is then kept one entry long. -- HM
+        """
+        n = self.numDSB if self.mgmFlag else self.damage.numDSB
+        self.damageHistory.append((self.clock.CurrentTime, n))
+        cell = getattr(self, 'cell', None)
+        if cell is None:
+            window = 0.0
+        else:
+            window = max(getattr(cell.model, 'checkpointIntegrationWindowG1S', 0.0),
+                         getattr(cell.model, 'checkpointIntegrationWindowG2M', 0.0))
+        cutoff = self.clock.CurrentTime - window
+        # Keep one entry before the cutoff: it is the value that held at the start of the window.
+        keep = 0
+        for i, (t, _d) in enumerate(self.damageHistory):
+            if t < cutoff:
+                keep = i
+            else:
+                break
+        if keep > 0:
+            del self.damageHistory[:keep]
+
+    def _IntegratedDSB(self, window, instantaneous):
+        """Time-weighted mean of the DSB count over [now-window, now].
+
+        Entry i, recorded at t_i, is the count that held from t_i until the next entry, so each is
+        weighted by the length of its own interval clipped to the window. With window 0, or with no
+        history yet, the instantaneous count is returned unchanged, which is what makes a window of
+        0 reproduce the previous behaviour exactly. -- HM
+        """
+        if window <= 0 or not self.damageHistory:
+            return instantaneous
+        now = self.clock.CurrentTime
+        start = now - window
+        pts = self.damageHistory
+        acc = 0.0
+        wsum = 0.0
+        for i, (t, d) in enumerate(pts):
+            tEnd = pts[i + 1][0] if i + 1 < len(pts) else now
+            a = max(t, start)
+            b = min(tEnd, now)
+            if b > a:
+                acc += d * (b - a)
+                wsum += (b - a)
+        if wsum <= 0:
+            return instantaneous
+        return acc / wsum
+
     def EvaluateCheckpoint(self):
         # Check the remaining damage and assign probabilities to stall the cell cycle
         self.CountCurrentDSB()
         if self.cell.Stage == 1:
-            return self.cell.CheckpointG1S(self.numDSB)
+            dsb = self._IntegratedDSB(getattr(self.cell.model, 'checkpointIntegrationWindowG1S', 0.0),
+                                      self.numDSB)
+            self.numDSBAtCheckpoint = dsb
+            return self.cell.CheckpointG1S(dsb)
         if self.cell.Stage == 3:
-            return self.cell.CheckpointG2M(self.numDSB, len(self.misrepairedlist), len(self.chromosomeAberrations),
+            dsb = self._IntegratedDSB(getattr(self.cell.model, 'checkpointIntegrationWindowG2M', 0.0),
+                                      self.numDSB)
+            self.numDSBAtCheckpoint = dsb
+            return self.cell.CheckpointG2M(dsb, len(self.misrepairedlist), len(self.chromosomeAberrations),
                                            self.nLethalMisrepair)
 
     def CountCurrentDSB(self):
