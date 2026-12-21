@@ -67,6 +67,34 @@ class CellModel:
             else: self.damageThresholdForArrestAtG2M = pars['damageThresholdForArrestAtG2M']
             if pars is None or 'misrepairThresholdForMitoticCatastrophe' not in pars: self.misrepairThresholdForMitoticCatastrophe = 5
             else: self.misrepairThresholdForMitoticCatastrophe = pars['misrepairThresholdForMitoticCatastrophe']
+            # Probability that a single misrejoined DSB is lethal at mitosis, used by
+            # CheckpointG2M as p = 1 - (1 - q)^misrepaired. When it is not given it is derived from
+            # misrepairThresholdForMitoticCatastrophe so that p = 0.5 when the number of misrejoins
+            # equals that threshold, which keeps the behaviour of a configuration tuned for it.
+            if pars is None or 'p_lethal_misrepair' not in pars:
+                if self.misrepairThresholdForMitoticCatastrophe > 0:
+                    self.p_lethal_misrepair = 1.0 - 0.5 ** (1.0 / self.misrepairThresholdForMitoticCatastrophe)
+                else:
+                    self.p_lethal_misrepair = 1.0
+            else: self.p_lethal_misrepair = pars['p_lethal_misrepair']
+            # When the lethality of a misrejoin is drawn. -- HM
+            #   'per_mitosis'   (default): CheckpointG2M draws against p = 1-(1-q)^M every time a
+            #                   G2/M verdict is applied. Because 1-[(1-q)^M]^k = 1-(1-q)^(M*k), a
+            #                   cell that reaches mitosis k times is treated as carrying k*M
+            #                   misrejoins, so the lethality depends on how often it divides.
+            #   'per_misrejoin': each misrejoin is drawn once, when it forms, and the cell dies at
+            #                   its next applied G2/M verdict if it carries any lethal one. Over the
+            #                   cell's life p = 1-(1-q)^M exactly once, independent of the number of
+            #                   mitoses. The caller must then supply lethalMisrepair to
+            #                   CheckpointG2M; RunManager does.
+            # The default reproduces the previous behaviour exactly, including the random stream.
+            if pars is None or 'mitoticCatastropheMode' not in pars:
+                self.mitoticCatastropheMode = 'per_mitosis'
+            else:
+                self.mitoticCatastropheMode = pars['mitoticCatastropheMode']
+            if self.mitoticCatastropheMode not in ('per_mitosis', 'per_misrejoin'):
+                raise ValueError("mitoticCatastropheMode must be 'per_mitosis' or 'per_misrejoin', "
+                                 f"got {self.mitoticCatastropheMode!r}")
             # Times for death times
             if pars is None or 'mu_necrosis' not in pars: self.mu_necrosis = 2.0
             else: self.mu_necrosis = pars['mu_necrosis']

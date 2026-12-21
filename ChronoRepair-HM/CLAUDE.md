@@ -1,0 +1,130 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+`ChronoDNARepair` is a fork of the ChronoDNARepair package by alejandrobertolet, with local changes. It simulates how DNA damage is repaired over time and what happens to the cell afterwards (survival, apoptosis, necrosis, mitotic catastrophe, arrest). It reads the damage that TOPAS / TOPAS-nBio simulations write as SDD files. This directory is a subfolder of the `MyTOPASPythonScripts` git repo, whose root is one level up (`..`). The parent repo uses this package through `../chronorepair_manager.py`, which is tested in `../test_chronorepair_manager.py`.
+
+## Running
+
+There is no build, lint or test suite for this package. Scripts run directly with the parent repo's virtualenv, which has numpy, scipy and matplotlib. Each example script adds `..` and `../ChronoDNARepair` to `sys.path` itself, so you don't need to `pip install` the package.
+
+`I125_cellsnp_exposure.py` holds no parameters of its own: they all come from an INI file, whose name is a **required** argument (there is no default, so a run is always tied to a named configuration).
+
+```bash
+../venv/bin/python examples/I125_cellsnp_exposure.py I125_cellsnp_exposure.ini
+```
+
+The configuration files live beside the script in `examples/`, and a bare name is looked for there, so the command works from any directory; an absolute or relative path is taken as given. Run the script with no argument to get the usage line and the list of `.ini` files it can see. The other `examples/e*.py` scripts are upstream demos and still carry their parameters inline.
+
+`examples/experiment_config.py` reads it, validates every value (a bad model name, an out-of-order time grid or stage fractions that do not add up to 1 fail on load, with the key named) and derives what the core needs: the absolute fate thresholds from base values times fitted factors, `p_lethal_misrepair` from the number of misrejoins at which lethality reaches one half, the list of time points from `start:stop:step` blocks, and the per-cell dose rates. To set up another scenario, copy the INI file. The whole configuration is appended verbatim to the run's `chronorepair_stats_summary.txt`. Damage paths are absolute paths into `.../TOPAS_CellsNPs/work/...`.
+
+INI is used because Python 3.10 has no `tomllib` and PyYAML is not in the venv, and because a parameter file edited by hand needs comments.
+
+## Architecture
+
+Pipeline: **SDD damage files → `DamageToDNA` → `Simulator`/`RunManager` time loop → output curves and cell fate**.
+
+- `induction/SDD.py` parses SDD-format files (`SDDReader`, `SDDDamageSite`). `induction/damage.py` holds `DamageToDNA`, which reads `DNADamage_sdd.txt` and the dose from the last line of `DNADamage.phsp` (column 2). Its `populateDamages()` builds the nested `DSBMap` / `SSBMap` / `BDMap` dicts, indexed `[chromosome][basepair][strand]`. Each lesion carries a `particletime`, which decides when it enters the repair simulation.
+- `repair/running.py`:
+  - `Simulator` is the public API. `ReadDamage(basepath, maxDose)` walks the numbered subdirectories of `basepath` in random order and accumulates damage until it reaches `maxDose`. For protracted exposures it gives each subdirectory a time through `_getTimeForDose`, using `doseratefunction` (`'uniform'|'linear'|'exponential'`), `doseratefunctionargs` and `irradiationTime`. `Run(nCells, rereadDamageForNewRuns=True, ...)` re-reads fresh damage for every simulated cell.
+  - `RunManager` runs the time loop. A `Clock` is built from `timeOptions = [t0, tf, nSteps(, customTimePoints)]`, with times in seconds. At each step, lesions whose `particletime` falls in the current step become tracks. Results go to `runoutputDSB`, `runoutputFoci`, `runoutputMisrepairedDSB` (`AverageTimeCurveOverRuns`) and `cellcultureoutput` (`CellCulture`).
+- `repair/processes.py` holds the stochastic models, selected by name string (`'none'` or `None` disables one):
+  - `CellEvolution('standard')`: cell cycle G1/S/G2/M, G1/S and G2/M checkpoints, fate sampling.
+  - `Diffusion('free'|'subdiffusion')`.
+  - `DSBRepair('standard'|'foci_nocycle'|'foci_cycle')`.
+  - `SSBRepair('standard')` and `BDRepair('standard')`.
+- `repair/models.py` holds the default parameters for each model. A `pars` dict passed as `cellparams=`, `dsbparams=` and so on overrides them. Cell-fate thresholds use keys such as `damageThresholdForApoptosisAtG1S`; see `cellpars` in `examples/I125_cellsnp_exposure.py` for the full key set.
+- `repair/tracking.py`: `BeTrack`/`BeStep` are DSB break-end tracks with status DAMAGED=1, REPAIRED=2, MISREPAIRED=3. `DamageTrack` is for SSB/BD lesions and `RepairFoci` for repair foci.
+- `repair/output.py`: `TimeCurveForSingleRun`, `AverageTimeCurveOverRuns` (`.times`, `.avgyvalues`, `WriteCSV`) and `CellCulture`/`CellOutput` (cause and time of death).
+- `repair/custom_simulator.py` (a local addition): `TracingRunManager` records which checkpoint settled each cell's fate (see below), and `CustomSimulator(Simulator)` reads damage laid out as `basepath/cellN/runM/{DNADamage_sdd.txt, DNADamage.phsp}`. Each simulated cell uses its own TOPAS cell's runs; runs with an empty SDD are skipped. The cells+nanoparticles workflows use this layout. `examples/I125_cellsnp_exposure.py` is the main production script: I-125 exponential-decay dose rate, `Nrepeats` × `nCells`, and output CSVs and a stats summary written to `<damagepath>/chronorepair/`. Its plotting helpers are in `examples/my_chronorepair_plots.py`.
+
+## How a cell's fate is actually decided
+
+This is the part of the model that is easiest to misread, so it is worth stating exactly. `RunManager.DoCellCycle` calls `EvaluateCheckpoint` on **every** time step, and in G1 or G2 that returns a verdict (and in G2 draws the mitotic-catastrophe die). But the verdict is only *applied* when `CellEvolution.EvolveOverCycle` returns 1, which needs two things at once: the verdict must be a death or arrest one, **and** `CurrentTime` must have reached `nextTransitionScheduledAt`.
+
+So **a cell's fate is settled by the damage present at the single instant when its stage transition falls due**, and that instant comes from an exponential draw with mean `mu_G1`, `mu_G2`, etc. Verdicts drawn at any other step are discarded (measured: 74 held verdicts, 7 applied, over 3 cells). Two consequences:
+
+- With unrepaired DSB swinging between 1 and ~26 during a protracted exposure, whether a cell dies depends on whether its clock happens to run out on a peak or a trough.
+- An applied `'Stalled'` verdict sends the cell to G0 without updating `nextTransitionScheduledAt`, so it returns to G1 on the very next step and then has to traverse a whole fresh cycle. Arrest lasts one time step but costs one cycle.
+- The `fate == 'Continue'` branch of `DoCellCycle` is unreachable (it needs `inCheckpoint`, which is only ever 1 with a held verdict), so `CellOutput.MadeCheckpointG1S` / `MadeCheckpointG2M` keep their default `True` for ever.
+
+`RunSingleCell` returns `decision_checkpoint`, `decision_time`, `decision_dsb` and `decision_misrepair` so this instant is visible in the output; the stats summary reports it.
+
+## Known defects and inert parameters
+
+Verified by instrumentation, not by reading. Still open:
+
+- The dedup loop in `RepairThroughFoci` and `RepairThroughCycle` (`processes.py`) still lets one break end land in two accepted pairs: it clears the matched partner's row but not its column. `RepairStandard` had the same defect and is fixed; these two are untouched because no local experiment exercises them.
+- With `dsbmodel='standard'`, `RepairStandard` returns `misrepaired = None`, so `chromosomeAberrations` is never populated and the `if chromosomeAberrations > 0: return 'Apoptosis'` line of `CheckpointG2M` is unreachable.
+- `Clock.CurrentTimeStep` returns the interval that *starts* at the current time point; `ElapsedTimeStep` returns the one that just ended. The repair, diffusion and lesion-admission steps all use `ElapsedTimeStep`. The two coincide on a uniform grid and differ only where `customTimePoints` changes resolution.
+- `cell.TimeOfDeath` is the decision instant plus a sampled delay, so it can fall past the last time point; such cells are still counted dead.
+- Inert parameters: `cycling` and every `sigma_*` in `cellpars` are never read (the stage distributions are exponential), `oxygen_concentration` reaches `RepairStandard` but is ignored, and `misrepairThresholdForMitoticCatastrophe` is only read as the fallback that derives `p_lethal_misrepair` when that key is absent.
+- `RunManager.AddCellOutput` is called once per `RunManager.Run()`, outside its `nRuns` loop, so a call with `nRuns > 1` records only the last cell. Every path in use here runs one cell per call.
+- `Clock` ignores `timeOptions[1]` when a list of custom time points is given: the run ends at the last custom point.
+
+## Model documentation
+
+`docs/modelo_destino_celular.md` (Spanish) describes the cell-fate model as implemented, its open
+problems, the two proposed changes (A: integrate the damage the checkpoint sees; C: make the
+checkpoint hold the cell), and the literature values for its parameters with references. Read it
+before changing anything about checkpoints, thresholds or mitotic catastrophe.
+
+## When the mitotic-catastrophe die is cast
+
+`cellpars['mitoticCatastropheMode']` (INI: `[mitotic_catastrophe] mode`) chooses this; both modes
+use the same `p = 1-(1-q)^M`, where M is the cumulative misrejoin count and `q = p_lethal_misrepair`.
+
+- `'per_mitosis'` (**default**, and what every run before the option did): `CheckpointG2M` draws
+  afresh each time a G2/M verdict is applied. Since `1-[(1-q)^M]^k = 1-(1-q)^(M*k)`, a cell that
+  reaches mitosis k times is judged as if it carried `k*M` misrejoins, so lethality depends on how
+  often it divides. Measured on the I-125 configuration: 1.80 mitoses plus 0.45 fatal verdicts per
+  cell, so k = 2.25 (max 5), which turns a configured half-lethality of 8.5 misrejoins into about
+  3.7 in effect.
+- `'per_misrejoin'`: `RunManager._RegisterMisrepair` draws once per misrejoin, as it forms, and
+  `CheckpointG2M` then returns `MitoticCatastrophe` iff the cell carries a lethal one. The verdict
+  is deterministic, so re-evaluating it adds nothing, and `p = 1-(1-q)^M` holds once over the
+  cell's life whatever its number of divisions. This is also the mechanistically right order: the
+  aberration is created when the ends are misrejoined, not when the cell divides. In this mode
+  `CheckpointG2M` raises `ValueError` if `lethalMisrepair` is not supplied, rather than silently
+  making every cell immortal.
+
+Measured over 240 cells on identical seeds: hard threshold `M > 8.5` (the original upstream rule)
+SF = 0.600, `per_mitosis` SF = 0.204, `per_misrejoin` SF = 0.592. Halving the doubling time, which
+roughly doubles the number of mitoses, drops SF by 50% under `per_mitosis` (0.2125 to 0.1062) but
+only 15% under `per_misrejoin` (0.600 to 0.5125), the remainder being the other effects of a shorter
+cycle. **Switching mode changes the lethality a great deal and needs `q` recalibrating.**
+
+The other fates are still hard thresholds on the unrepaired DSB count, in both modes.
+
+## The lesion-admission window
+
+`InitializeNewTracks` turns a lesion into a track when its `particletime` falls in
+`(CurrentTime - ElapsedTimeStep, CurrentTime]`. That window must be the interval just closed, so
+that consecutive steps tile the time axis exactly. Using `CurrentTimeStep` there instead - the
+interval still ahead - breaks the tiling at every change of resolution, measured on three grids:
+
+| Time grid | `CurrentTimeStep` | `ElapsedTimeStep` |
+|---|---|---|
+| Uniform | no gap, no overlap | same |
+| Coarsening, e.g. 1 h then 3 h | overlap: lesions admitted **twice** | clean |
+| Refining, e.g. 12 h then 1 h | gap: lesions **never admitted**, silently lost | clean |
+
+The refining case loses input damage without any error, which is why this is treated as a data-loss
+defect rather than a modelling choice. `Clock._validateTimePoints` asserts the tiling at
+construction, so a regression here fails loudly instead of quietly changing the physics; it also
+rejects a grid that is not strictly increasing, which would otherwise zero every repair probability
+through `1 - exp(-rate * dt)`.
+
+This is a separate matter from which interval the repair and diffusion processes integrate over.
+On the I-125 script's grid the admission window change alone is a no-op: verified bit-identical
+over 800 cells, because the last lesion arrives at 20.9 h and both resolution changes (48 h, 120 h)
+fall long after it. The measured difference between `CurrentTimeStep` and `ElapsedTimeStep` in that
+script comes entirely from the step length handed to the repair and diffusion models.
+
+## Notes
+
+- `ChronoDNARepair/__init__.py` star-imports every submodule except `custom_simulator`, so import that one explicitly.
+- Length units: microns (for example `nucleusMaxRadius = 4.65`). Time: seconds inside the simulator, hours in output curves.
+- `config.py` (`Config`) reads `key: value` text files but is not used by the examples.

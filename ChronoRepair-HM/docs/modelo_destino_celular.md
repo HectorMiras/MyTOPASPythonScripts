@@ -1,0 +1,472 @@
+# Modelo de destino celular en ChronoRepair-HM
+
+Estado del modelo de ciclo y destino celular tal como está implementado, los problemas detectados,
+dos propuestas de mejora y los valores de parámetros encontrados en la literatura.
+
+Todas las cifras marcadas como *medido* provienen de instrumentar el código y ejecutarlo, no de
+leerlo. La configuración de referencia es `examples/I125_cellsnp_exposure.ini`: MDA-MB-231 con nanopartículas
+de oro, I-125, 3,55 Gy nucleares en 24 h de irradiación, 80 células × 10 repeticiones, rejilla
+temporal de 312 h.
+
+Documento escrito el 2026-12-22. Contexto de implementación en `../CLAUDE.md`.
+
+---
+
+## 1. Qué hace el modelo
+
+```
+ficheros SDD de TOPAS-nBio  ->  DamageToDNA  ->  bucle temporal  ->  curvas y destino celular
+     (DNADamage_sdd.txt)        (mapas de        (Simulator /
+      + dosis del .phsp          lesiones)        RunManager)
+```
+
+En cada paso temporal el simulador (a) admite las lesiones cuyo `particletime` cae en el intervalo
+recién cerrado, (b) difunde los extremos de rotura, (c) aplica los modelos de reparación de DSB, SSB
+y daño de bases, y (d) evalúa el ciclo celular.
+
+La reparación de DSB empareja extremos de rotura. Si los dos extremos pertenecen a la misma DSB, la
+unión es correcta; si pertenecen a DSB distintas, se registra como **mala reunión** (*misrejoin*) y
+se acumula en `misrepairedlist`, que nunca se vacía.
+
+### Destinos posibles
+
+`Necrosis`, `Apoptosis`, `Stalled` (arresto), `MitoticCatastrophe` y `Continue`, decididos en dos
+puntos de control: G1/S y G2/M.
+
+### Cómo se decide el destino, exactamente
+
+Esta es la parte del modelo que más fácilmente se malinterpreta.
+
+`RunManager.DoCellCycle` llama a `EvaluateCheckpoint` **en cada paso temporal**, y en G1 o G2 eso
+devuelve un veredicto. Pero el veredicto sólo se *aplica* cuando `CellEvolution.EvolveOverCycle`
+devuelve 1, lo que exige dos cosas a la vez: que el veredicto sea de muerte o arresto, **y** que
+`CurrentTime` haya alcanzado `nextTransitionScheduledAt`.
+
+```python
+self.Stalled = stalled
+if currenttime < self.nextTransitionScheduledAt:
+    return 0                    # no vencida: el veredicto se descarta
+elif self.Stalled:
+    self.Stage = 0              # vencida + muerte/arresto: se aplica
+    return 1
+else:
+    # vencida + 'Continue': avanza de estadio y sortea la siguiente duración
+```
+
+`nextTransitionScheduledAt` sale de un sorteo exponencial de media `mu_G1`, `mu_S`, `mu_G2` o
+`mu_M`. Por tanto:
+
+> **El destino de cada célula lo fija el daño presente en el único instante en que vence su
+> transición de estadio.** Los veredictos de todos los demás pasos se descartan.
+
+*Medido* (80 células): 5722 evaluaciones del punto de control, **58 decisiones aplicadas**.
+
+### Catástrofe mitótica
+
+Cada mala reunión es letal de forma independiente con probabilidad `q`, de donde
+`p = 1 - (1-q)^M` con `M` el recuento acumulado. El parámetro se escribe en el INI como el número de
+malas reuniones al que la letalidad alcanza ½ (8,5 → `q = 0,0783`).
+
+Desde 2026-12-22 el *momento* del sorteo es configurable (ver §3.5).
+
+### Parámetros actuales
+
+| | valor | origen |
+|---|---|---|
+| tiempo de duplicación | 65 h | medido experimentalmente |
+| fracciones G1/S/G2/M | 0,426 / 0,297 / 0,212 / 0,065 | → 27,7 / 19,3 / 13,8 / 4,2 h |
+| `necrosis_G1S` | 20 × 1,1 = **22,0** | base del paquete × factor ajustado |
+| `apoptosis_G1S` | 14 × 1,4 = **19,6** | |
+| `arrest_G1S` | 8 × 1,0 = **8,0** | |
+| `necrosis_G2M` | 16 × 1,1 = **17,6** | |
+| `apoptosis_G2M` | 8 × 1,4 = **11,2** | |
+| `arrest_G2M` | 5 × 1,0 = **5,0** | |
+| `misrejoins_at_half_lethality` | 8,5 (`q` = 0,0783) | ajustado |
+| retardos de muerte | necrosis 2 h, apoptosis 3 h, catástrofe 10 h | |
+
+Los umbrales son escalones duros sobre el número de DSB sin reparar. Las distribuciones de estadio
+son exponenciales; los `sigma_*` del fichero de parámetros no se leen.
+
+### Resultado de referencia
+
+*Medido*, 800 células: **SF = 0,2487 ± 0,0498**. De 601 muertes: 542 catástrofe mitótica, 39
+apoptosis, 20 necrosis. Por punto de control: 542 G2M→catástrofe, 29 G1S→apoptosis, 12 G1S→necrosis,
+10 G2M→apoptosis, 8 G2M→necrosis. **Los umbrales de DSB explican sólo 59 de 601 muertes (~10%)**; el
+resto es catástrofe mitótica. 41 de 80 células nunca completan una mitosis.
+
+---
+
+## 2. La forma de la trayectoria de daño
+
+Necesario para entender el problema principal. *Medido* sobre las 80 células:
+
+| | subidas | bajadas | iguales |
+|---|---|---|---|
+| durante la irradiación (t ≤ 21 h) | **803** | 607 | 150 |
+| tras la irradiación (t > 24 h) | **0** | 363 | 3431 |
+
+Durante la irradiación el recuento de DSB **oscila de verdad**, porque cada paso admite lesiones
+nuevas y repara otras, y el cambio neto es la diferencia de dos conteos. Trayectoria de la célula 1:
+
+```
+t=14h  DSB=18    t=17h  DSB=19    t=20h  DSB=17
+t=15h  DSB=20    t=18h  DSB=19    t=21h  DSB=16
+t=16h  DSB=15    t=19h  DSB=19    t=22h  DSB=13
+```
+
+Tras la irradiación la curva sólo decae, sin una sola subida en 3794 transiciones.
+
+---
+
+## 3. Problemas
+
+### 3.1 El destino se decide en un instante puntual — *el problema principal*
+
+Como el veredicto aplicado es el del instante en que vence un reloj exponencial, y el daño oscila,
+el destino depende de la **coincidencia de fase entre dos sorteos sin relación entre sí**: el reloj
+del ciclo y la trayectoria del daño.
+
+*Medido*: de las 58 decisiones aplicadas, **el 67% daría un veredicto distinto si el reloj venciera
+uno o dos pasos antes o después**. La oscilación de DSB en una ventana de ±2 h tiene mediana 6 y
+máximo 17.
+
+Casos concretos de muerte por umbral:
+
+| célula | t | DSB en la ventana | veredicto |
+|---|---|---|---|
+| 9 | 18 h | 12, 13, **20** | Apoptosis (umbral 19,6) |
+| 32 | 12 h | 13, 18, **23** | Necrosis (umbral 22,0) |
+| 65 | 17 h | 11, 12, **22** | Apoptosis |
+| 74 | 3 h | 4, 10, **20** | Apoptosis |
+
+Las cuatro habrían sobrevivido con el reloj dos horas desplazado, y las cuatro sobreviven si se
+compara la media de la ventana. La célula 74 murió con DSB = 20 cuando dos horas antes tenía 4.
+
+Para calibrar la magnitud: en G1/S la banda entre arresto (8,0) y apoptosis (19,6) mide 11,6, y el
+ruido entre horas consecutivas es ~6. **El ruido es la mitad de la estructura que se pretende
+resolver.**
+
+**Alcance del problema.** Afecta a los destinos por umbral de DSB, que *medido* se decidieron todos
+entre t = 3 h y t = 19 h, dentro de la ventana de irradiación donde la curva oscila. **No afecta a
+la catástrofe mitótica**, que se decide hacia las 118 h de mediana, donde la curva es plana.
+
+### 3.2 El arresto dura un paso temporal y cuesta un ciclo entero
+
+Al aplicarse un veredicto `'Stalled'`, `EvolveOverCycle` manda la célula a G0 **sin volver a sortear
+`nextTransitionScheduledAt`**, que queda en un valor ya pasado. Al paso siguiente, si el veredicto
+ya no es de arresto, la célula pasa de G0 a G1 y sortea una duración completa de G1.
+
+Una célula arrestada en la frontera G2/M no entra en mitosis: vuelve al principio y ha de recorrer
+G1 → S → G2 → M otra vez. **Eso no es un punto de control, es un reinicio.**
+
+### 3.3 Los umbrales G2/M son incoherentes con el mecanismo publicado
+
+El punto de control evalúa necrosis (17,6) → apoptosis (11,2) → arresto (5,0). Pero la literatura
+(§5) sitúa en **10–20 DSB** el nivel al que el control G2/M empieza siquiera a responder. El modelo
+mata por apoptosis a 11,2 y arresta a 5,0, **ambos en o por debajo del nivel en que el control real
+no hace nada todavía**.
+
+### 3.4 Control G1/S funcional en una línea con p53 mutada
+
+MDA-MB-231 porta la mutación **R280K** de p53, con respuesta p53-dependiente al daño severamente
+alterada (§5). El control G1/S es p53/p21-dependiente. El modelo, sin embargo, le atribuye un
+control G1/S operativo que decide 41 de 601 muertes y arresta a unas 9,5 de cada 80 células.
+
+No se encontró una medida directa por citometría del arresto G1 en MDA-MB-231 irradiada, así que el
+punto queda fundado pero no cerrado.
+
+### 3.5 La letalidad dependía del número de divisiones — **resuelto**
+
+Hasta 2026-12-22, `CheckpointG2M` sorteaba de nuevo en cada veredicto G2/M aplicado. Como
+`1-[(1-q)^M]^k = 1-(1-q)^(M·k)`, **sortear k veces equivale a multiplicar M por k**.
+
+*Medido*: k = 2,25 sorteos efectivos por célula (1,80 mitosis + 0,45 veredictos fatales), máximo 5.
+Es decir, el 8,5 configurado actuaba como ~3,7.
+
+Corregido añadiendo `cellpars['mitoticCatastropheMode']` (INI: `[mitotic_catastrophe] mode`):
+
+- `per_mitosis` — **valor por defecto**, reproduce bit a bit el comportamiento anterior.
+- `per_misrejoin` — el sorteo ocurre una vez por mala reunión, cuando se forma
+  (`RunManager._RegisterMisrepair`); el punto de control sólo comprueba si la célula lleva alguna
+  marca letal. Idempotente, y es el orden mecánicamente correcto: la aberración se crea al reunir
+  mal los extremos, no al dividirse la célula.
+
+*Medido*, 240 células con semillas idénticas:
+
+| regla | SF |
+|---|---|
+| umbral duro `M > 8,5` (regla original de upstream) | 0,600 |
+| `per_mitosis`, q = 0,0783 | 0,204 |
+| `per_misrejoin`, q = 0,0783 | 0,592 |
+
+Y reduciendo a la mitad el tiempo de duplicación, lo que aproximadamente duplica el número de
+mitosis: `per_mitosis` cae un 50% (0,2125 → 0,1062), `per_misrejoin` sólo un 15% (0,600 → 0,5125),
+siendo el resto efectos de un ciclo más corto. **Cambiar de modo altera mucho la letalidad y obliga
+a recalibrar q.**
+
+> Nota histórica: en este código **nunca hubo una sigmoide**. La regla original de upstream era el
+> umbral duro. Verificado en todo el árbol y en todo el historial de git.
+
+### 3.6 Defectos menores documentados
+
+Detallados en `../CLAUDE.md`. Los que afectan a este modelo:
+
+- Con `dsbmodel='standard'`, `RepairStandard` devuelve `misrepaired = None`, así que
+  `chromosomeAberrations` nunca se puebla y la línea `if chromosomeAberrations > 0: return
+  'Apoptosis'` de `CheckpointG2M` es inalcanzable.
+- La rama `fate == 'Continue'` de `DoCellCycle` es inalcanzable, así que
+  `CellOutput.MadeCheckpointG1S` y `MadeCheckpointG2M` conservan su `True` por defecto para siempre.
+- `cell.TimeOfDeath` es el instante de decisión más un retardo sorteado, de modo que puede caer más
+  allá del último punto temporal; esas células se siguen contando como muertas (*medido*: 19 de 601).
+- Parámetros inertes: `cycling` y todos los `sigma_*`; `oxygen_concentration` llega a
+  `RepairStandard` pero se ignora.
+
+---
+
+## 4. Propuestas de mejora
+
+### Propuesta A — que el punto de control integre el daño
+
+Comparar contra una **media temporal del recuento de DSB sobre una ventana τ** en lugar del valor
+instantáneo. Nuevo parámetro con `τ = 0` por defecto, que reproduce exactamente el comportamiento
+actual.
+
+Implementación: una cola de `(tiempo, numDSB)` en `RunManager`; `EvaluateCheckpoint` usa la media
+ponderada en el tiempo sobre `[t-τ, t]`.
+
+**A favor.** Mínima, genérica, con un valor por defecto inocuo. τ tiene significado físico: el
+tiempo de respuesta de la señalización ATM/p53. Una célula no se compromete a apoptosis por un pico
+de DSB que repara en una hora.
+
+**En contra.** El veredicto se sigue aplicando en un instante único; sólo suaviza la magnitud
+comparada. Es paliativo. Y como los umbrales de DSB explican el ~10% de las muertes, moverá poco la
+SF: lo que gana es que el mecanismo pase a ser defendible.
+
+**Parámetros nuevos:** uno (τ, o dos si se quiere distinta ventana en G1/S y G2/M).
+
+### Propuesta C — que el punto de control sea un punto de control de verdad
+
+La célula **se detiene** en la frontera de estadio mientras el daño supere el umbral de arresto, y
+sólo se compromete a morir si lleva retenida más de cierta tolerancia.
+
+```
+en una transición vencida:
+    DSB > umbral_necrosis   -> necrosis ya            (igual que hoy)
+    DSB > umbral_apoptosis  -> apoptosis ya           (igual que hoy)
+    DSB > umbral_arresto    -> RETENER en la frontera (nuevo)
+    si no                   -> avanzar de estadio
+
+mientras está retenida, en cada paso:
+    DSB < umbral_liberacion         -> avanzar de estadio   (pasa el control)
+    DSB > umbral_apoptosis          -> apoptosis ya
+    retenida más de la tolerancia   -> comprometerse (senescencia o apoptosis)
+```
+
+La reparación sigue corriendo durante la retención: la célula baja su daño y reanuda.
+
+**Cambios que implica.**
+
+1. `EvolveOverCycle` se reescribe. Sus tres ramas no pueden expresar «vencida, retenida y todavía
+   esperando», y su valor de retorno deja de ser booleano: hay que distinguir *retener*, *liberar* y
+   *comprometerse*. En modo `instant` seguiría devolviendo 0/1 igual, conservando compatibilidad.
+2. Estado nuevo, separado de G0, con `HeldSince` y `HeldAt`. Hoy `'Stalled'` sobrecarga G0.
+3. `DoCellCycle` se reescribe: lo que mata a la célula ya no es el veredicto del paso actual sino que
+   se agote la tolerancia, que no es ninguno de los veredictos existentes.
+4. Qué estadio ve la reparación. `RepairStandard(tracklist, timestep)` **ignora el estadio**, así que
+   en esta configuración no cambia nada; pero `RepairThroughCycle` sí lo usa, y
+   `GetCurrentProportionOfHeterochromatin` también. Para no estrechar la generalidad del paquete hay
+   que decidir que una célula retenida en G1/S cuenta como G1.
+5. La senescencia cambia de significado: pasa a ser «retenida tanto tiempo que nunca volvió», que es
+   lo que la palabra quiere decir. Afecta al criterio clonogénico del script.
+6. Efecto colateral bueno: la rama `'Continue'` deja de ser código muerto y
+   `MadeCheckpointG1S/G2M` pasan a medir algo.
+
+**La histéresis es obligatoria.** Con el recuento oscilando ±6 entre horas consecutivas (§2), un
+único umbral haría que la célula entrara y saliera de la retención cada hora. Hace falta un umbral de
+liberación más bajo que el de entrada, o exigir *k* pasos consecutivos por debajo. Nótese que esto es
+un recurso **numérico**: la literatura (§5) sitúa entrada y liberación en el mismo nivel.
+
+**A favor.** Lo más fiel biológicamente, y arregla de paso §3.2, que es más grave que el filo de los
+umbrales.
+
+**En contra.** El cambio más grande. Puede encerrarse tras `checkpoint_mode = instant | hold` con
+`instant` por defecto, así que admite un valor por defecto bit-idéntico; lo que no existe es un
+parámetro continuo que interpole entre ambos comportamientos.
+
+---
+
+## 5. Valores de parámetros en la literatura
+
+Referencias localizadas vía PubMed y búsqueda web. Las citas completas en §7.
+
+### 5.1 Umbral del punto de control G2/M: 10–20 DSB
+
+El dato mejor fundado, y da **a la vez el umbral de entrada y el de liberación**:
+
+- «El control G2/M [...] sólo responde a un nivel de 10–20 DSB, de modo que las células con pocas DSB
+  no lo inician o terminan el arresto antes de que la reparación se complete.» — Deckbar, Jeggo &
+  Löbrich 2011.
+- «El control G2/M se libera antes de completarse la reparación, cuando quedan aproximadamente
+  10–20 DSB», tanto en células irradiadas en S como en G2. — Krempler et al. 2007.
+- Midiendo focos: «la liberación ocurre cuando quedan unas 3–4 roturas de PCC y unos **20 focos de
+  γH2AX**». — Deckbar et al. 2007.
+
+En el sistema real entrada y liberación están **prácticamente al mismo nivel**: no hay histéresis
+biológica que respalde la que la propuesta C necesita por razones numéricas.
+
+### 5.2 Control G1/S: lento y permeable
+
+- «El control G1/S se activa lentamente y permite que las células entren en fase S en presencia de
+  DSB no reparadas durante unas **4–6 h** tras la irradiación.» — Deckbar, Jeggo & Löbrich 2011.
+- «El arresto G1-S no siempre es permanente»; su duración depende de la dosis y, **tras dosis
+  ≥ 2 Gy, se mantiene de forma ineficiente**, permitiendo que células de G1 progresen a G2 con focos
+  de γH2AX elevados y roturas cromosómicas. — Deckbar et al. 2010.
+
+La dosis de esta configuración es 3,55 Gy, por encima de ese umbral de 2 Gy.
+
+Es una limitación **cualitativamente distinta** de un umbral: es un retardo en la activación, que el
+modelo no representa de ninguna forma.
+
+### 5.3 Duración del arresto G2
+
+- **~1,1 h/Gy** en líneas de carcinoma escamoso humano, tanto radiosensibles como radiorresistentes
+  (Bernhard et al. 1994) → **~4 h a 3,55 Gy**. Estudio antiguo y de una línea concreta.
+- Picos de acumulación en G2/M entre **9 y 24 h** según la línea (Liu et al. 2019).
+- HeLa: pico de arresto G2 hacia las **15 h** tras 10 Gy (Wang et al. 2014).
+
+No hay una constante general: depende de dosis, línea, capacidad de reparación y vía de control.
+
+**Reorientación importante:** en la propuesta C la duración del arresto **no es un parámetro, es un
+resultado** — emerge de la regla de retención más la cinética de reparación. Las ~1,1 h/Gy pasan de
+ser una entrada a ser un **objetivo de validación**.
+
+### 5.4 Tolerancia antes de comprometerse: no encontrada
+
+No se localizó un valor publicado directo de cuánto aguanta una célula retenida antes de
+comprometerse a senescencia o apoptosis. Queda acotada indirectamente:
+
+- Debe superar con holgura la duración típica del arresto (§5.3), o se comprometerían todas las
+  células. Punto de partida razonable: **24–48 h**.
+- Segundo anclaje interno *medido*: 41 de 80 células nunca completan una mitosis en la configuración
+  actual.
+
+Con esos dos anclajes la tolerancia deja de ser un parámetro libre y pasa a estar determinada por los
+datos, lo que rebaja la objeción de identificabilidad contra la propuesta C.
+
+### 5.5 Letalidad por mala reunión (q): ~0,5 por intercambio asimétrico
+
+Los intercambios simétricos (translocaciones, viables) y asimétricos (dicéntricos, letales) se
+producen en proporción cercana a **1:1** en células híbridas humano-hámster irradiadas con 6,5 Gy
+(Nakano et al. 1990), en acuerdo con trabajos previos. Una revisión señala que dicéntricos y
+translocaciones «se producen por igual». La razón varía con dosis, cromosoma y tipo celular, y un
+conjunto de datos de Hiroshima apunta a ~80% simétricos, así que debe tomarse como orden de magnitud.
+
+**Cómo aprovecharlo.** Hoy `q = 0,078` es un número ajustado sin referente, aplicado a *todas* las
+malas reuniones. Pero sólo los intercambios **entre cromosomas distintos** pueden formar dicéntricos,
+y de esos ~50% son asimétricos. Luego `q ≈ 0,5` **aplicado sólo a intercambios intercromosómicos**
+tiene respaldo directo.
+
+Y es implementable: cada `BeTrack` lleva `ChromosomeID` asignado desde el SDD
+(`running.py:245`). El modelo cuenta hoy como mala reunión cualquier unión entre extremos de DSB
+distintas, **estén o no en el mismo cromosoma**.
+
+Los dos números son consistentes entre sí: `q = 0,078` sobre todas las malas reuniones equivale a
+`q = 0,5` si en torno al 16% de ellas fueran intercambios intercromosómicos asimétricos, es decir si
+aproximadamente un tercio fueran intercromosómicos. Es una cadena verificable contando
+`ChromosomeID`.
+
+### 5.6 MDA-MB-231: p53 R280K
+
+Línea triple negativa, *claudin-low*, con mutación **R280K** de p53 (Dai et al. 2017, tabla de líneas
+de cáncer de mama). Muestra una vía p53-dependiente «severamente alterada» tras daño en el ADN y
+capacidad de **saltarse el arresto del ciclo**, frente a líneas como T47D, mucho menos afectadas
+(Lodhia et al. 2024). No se encontró una medida directa de arresto G1 por citometría tras irradiación
+γ en esta línea.
+
+---
+
+## 6. Resumen de parámetros
+
+| parámetro | valor actual | literatura | acción propuesta |
+|---|---|---|---|
+| `arrest_G2M` | 5,0 | **10–20 DSB** | subir a ~15 |
+| umbral de liberación G2/M | — | ≈ el mismo, 10–20 | fijar por debajo sólo lo justo para evitar oscilación |
+| `apoptosis_G2M` | 11,2 | — | revisar: hoy está por debajo del umbral de arresto publicado |
+| `necrosis_G2M` | 17,6 | — | revisar junto con el anterior |
+| `arrest_G1S` | 8,0 | control lento (4–6 h) y mal mantenido ≥ 2 Gy | decidir si procede en línea p53-mutada |
+| `apoptosis_G1S` / `necrosis_G1S` | 19,6 / 22,0 | — | ídem |
+| tolerancia de retención (C) | — | no publicada | 24–48 h, fijada por validación |
+| ventana de integración τ (A) | — | respuesta ATM/p53, orden 1–2 h | 0 por defecto |
+| `q` | 0,0783 sobre todas las malas reuniones | 0,5 sobre intercambios asimétricos | contar `ChromosomeID` y usar 0,5 |
+| `mitoticCatastropheMode` | `per_mitosis` | — | resuelto; `per_misrejoin` es el correcto, exige recalibrar q |
+
+### Objetivos de validación
+
+Cantidades que el modelo debería reproducir, en lugar de recibir como entrada:
+
+1. **~4 h de retraso en G2 a 3,55 Gy** (de 1,1 h/Gy).
+2. **Liberación del control G2/M con 10–20 DSB aún presentes.**
+3. Fracción de células que nunca completan una mitosis (hoy 41 de 80).
+4. SF experimental, que el usuario mide por separado.
+
+### Prioridad recomendada
+
+1. Subir `arrest_G2M` a ~15 y decidir qué hacer con el control G1/S dada la mutación p53. Son dos
+   cambios de configuración, sin tocar código, ambos con respaldo publicado.
+2. Contar los intercambios intercromosómicos vía `ChromosomeID` para fundamentar `q`.
+3. Propuesta A, con τ = 0 por defecto.
+4. Propuesta C, sólo si se dispone de datos que acoten la tolerancia (fracción de células arrestadas
+   en el tiempo, cinética de la primera mitosis).
+
+---
+
+## 7. Referencias
+
+Las fuentes de PubMed se citan con su DOI, como exige la herramienta de consulta.
+
+**Puntos de control y umbrales de DSB**
+
+1. Krempler A, Deckbar D, Jeggo PA, Löbrich M. *An imperfect G2M checkpoint contributes to chromosome
+   instability following irradiation of S and G2 phase cells.* Cell Cycle 2007;6(14):1682-6.
+   [10.4161/cc.6.14.4480](https://doi.org/10.4161/cc.6.14.4480)
+2. Deckbar D, Birraux J, Krempler A, et al. *Chromosome breakage after G2 checkpoint release.*
+   J Cell Biol 2007;176(6):749-55. [10.1083/jcb.200612047](https://doi.org/10.1083/jcb.200612047)
+3. Deckbar D, Jeggo PA, Löbrich M. *Understanding the limitations of radiation-induced cell cycle
+   checkpoints.* Crit Rev Biochem Mol Biol 2011;46(4):271-83.
+   [10.3109/10409238.2011.575764](https://doi.org/10.3109/10409238.2011.575764)
+4. Deckbar D, Stiff T, Koch B, Reis C, Löbrich M, Jeggo PA. *The limitations of the G1-S checkpoint.*
+   Cancer Res 2010;70(11):4412-21.
+   [10.1158/0008-5472.CAN-09-3198](https://doi.org/10.1158/0008-5472.CAN-09-3198)
+
+**Duración del arresto G2**
+
+5. Bernhard EJ, et al. *The effect of radiation on G2 blocks, cyclin B expression and cdc2 expression
+   in human squamous carcinoma cell lines with different radiosensitivities.* Radiother Oncol 1994.
+   [enlace](https://www.sciencedirect.com/science/article/abs/pii/0167814094903573)
+6. Liu C, Nie J, Wang R, Mao W. *The Cell Cycle G2/M Block Is an Indicator of Cellular
+   Radiosensitivity.* Dose Response 2019. [10.1177/1559325819891008](https://doi.org/10.1177/1559325819891008)
+7. Wang et al. *Effects of Chk1 inhibition on the temporal duration of radiation-induced G2 arrest in
+   HeLa cells.* [PMC4202296](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4202296/)
+8. *Three independent mechanisms for arrest in G2 after ionizing radiation.* Cell Cycle 2011;10(5).
+   [enlace](https://www.tandfonline.com/doi/abs/10.4161/cc.10.5.14968)
+
+**Aberraciones cromosómicas y letalidad**
+
+9. Nakano M, et al. *Measurement of the relative proportion of symmetrical and asymmetrical
+   chromosome-type interchanges induced by gamma radiation in human-hamster hybrid cells.*
+   Int J Radiat Biol 1990. [PubMed 2371375](https://pubmed.ncbi.nlm.nih.gov/2371375)
+10. *Relationship Between the Radiation Dose and Chromosome Aberrations in Atomic Bomb Survivors.*
+    J Radiat Res. [enlace](https://www.jstage.jst.go.jp/article/jrr1960/19/2/19_2_126/_pdf/-char/en)
+
+**Línea celular**
+
+11. Dai X, et al. Tabla de caracterización de líneas de cáncer de mama (MDA-MB-231: triple negativa,
+    claudin-low, p53 R280K).
+    [PMC5325553](https://pmc.ncbi.nlm.nih.gov/articles/PMC5325553/table/pone.0172832.t001)
+12. Lodhia K, et al. *Respuesta p53-dependiente al daño en el ADN en líneas de cáncer de mama*
+    (preprint, 2024). [repositorio UH](https://uhra.herts.ac.uk/id/eprint/12031/1/2024.09.05.611436v1.full.pdf)
+
+**Paquete base**
+
+13. Bertolet A, et al. ChronoDNARepair. Este repositorio es un fork con modificaciones locales;
+    ver `../CLAUDE.md`.

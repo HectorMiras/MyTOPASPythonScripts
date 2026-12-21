@@ -5,13 +5,37 @@ Created on 9/1/22 10:04 AM
 
 @author: alejandrobertolet
 """
+import os
+import sys
 import numpy as np
-import tkinter as tk
 import matplotlib
-matplotlib.use('TkAgg')
+
+# A library must not impose a backend. Forcing 'TkAgg' here overrode MPLBACKEND and any
+# matplotlib.use() call in the importing script, so plt.show() blocked forever on headless or
+# batch runs (it waits for a window nobody closes). Now the backend is only chosen when the
+# caller has not chosen one, and only an interactive one when there is really a display. -- HM
+def _pick_backend():
+    if 'MPLBACKEND' in os.environ:
+        return  # the caller set it through the environment
+    try:
+        # Private, but the only reliable way to ask "has a backend been selected yet?" without
+        # resolving (and thereby locking in) the default one.
+        if matplotlib.rcParams._get_backend_or_none() is not None:
+            return  # the importing script already called matplotlib.use()
+    except AttributeError:
+        pass
+    if os.environ.get('DISPLAY') or sys.platform in ('win32', 'darwin'):
+        try:
+            matplotlib.use('TkAgg')
+            return
+        except Exception:
+            pass
+    matplotlib.use('Agg')
+
+_pick_backend()
+
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
-import os
 from ChronoDNARepair.induction.SDD import *
 from collections import defaultdict
 
@@ -22,6 +46,7 @@ class DamageToDNA:
         self.initializeCounters()
         self.SetUpColorMap()
         self.stopAtDose = -1.0
+        self._strandBreaksUpToDate = False
         self.accumulateDose = 0
         self.cumulativeDose = 0
         self.numtracks = 0
@@ -100,7 +125,12 @@ class DamageToDNA:
     def recomputeDamagesFromReadSites(self, stopAtDose = -1, stopAtTime = -1, recalculatePerEachTrack=False):
         self.recomputeSitesAtCurrentTime()
         self.populateDamages(stopAtDose, stopAtTime, recalculatePerEachTrack)
-        self.computeStrandBreaks()
+        # populateDamages already recomputes the strand breaks on the way out of its loop (and
+        # classifies the sites with them), which made this a second, identical pass over the whole
+        # damage map on every time step. Only redo it when that did not happen, or when it ran
+        # without classifying the sites, which recomputeSitesAtCurrentTime depends on. -- HM
+        if not self._strandBreaksUpToDate:
+            self.computeStrandBreaks()
 
     def populateDamages(self, stopAtDose = -1, stopAtTime = -1, recalculatePerEachTrack=False, recalculateEveryQuarterOfGray=False,
                         classifySites=True, getVideo=False):
@@ -108,6 +138,9 @@ class DamageToDNA:
         # Initial dose to stop
         if stopAtDose >= 0:
             self.stopAtDose = stopAtDose
+        # Tells recomputeDamagesFromReadSites whether the strand breaks were recomputed here, so it
+        # does not repeat the whole pass. Only set when the sites were classified too. -- HM
+        self._strandBreaksUpToDate = False
         iEvent = -1
         # Handling a parallel list of damage sites considering time
         damageSites = self.damageSites.copy()
@@ -123,15 +156,18 @@ class DamageToDNA:
         for id, damage in enumerate(self.damageSitesAtCurrentTime):
             if (0 <= self.stopAtDose < self.cumulativeDose) or damage.isRepaired:
                 self.computeStrandBreaks()
+                self._strandBreaksUpToDate = True
                 break
             iCh = damage.chromosomeNumber
             if iCh not in self.damageMap.keys():
                 self.damageMap[iCh] = {}
+            # Depends only on the damage site, not on the individual lesion: computed once instead
+            # of once per base pair. -- HM
+            extension = np.abs(np.array([damage.maxX - damage.minX, damage.maxY - damage.minY, damage.maxZ - damage.minZ]))
             for bpdamage in damage.individualdamages:
                 iBp = int(damage.initialBp+bpdamage['basepairID'])
-                if iBp not in self.damageMap[iCh].keys():
+                if iBp not in self.damageMap[iCh]:
                     self.damageMap[iCh][iBp] = {}
-                extension = np.abs(np.array([damage.maxX - damage.minX, damage.maxY - damage.minY, damage.maxZ - damage.minZ]))
                 position = np.array([damage.centerX, damage.centerY, damage.centerZ]) + (-5+int(bpdamage['basepairID']))/10 * extension + (-2.5+bpdamage['subcomponent']) * np.array([1e-3, 0, 0])
                 self.damageMap[iCh][damage.initialBp+bpdamage['basepairID']][bpdamage['subcomponent']] = \
                     SubcomponentLesion(bpdamage['type'], position, damage.LesionTime, damage.ParticleTime, iEvent)
@@ -140,12 +176,14 @@ class DamageToDNA:
                     iEvent += 1
                 if recalculatePerEachTrack or id == len(self.damageSitesAtCurrentTime) - 1:
                     self.computeStrandBreaks(classifySites=classifySites)
+                    self._strandBreaksUpToDate = classifySites
                     dosefromlastrecalculation = 0
                 if len(self.doses) > 0:
                     self.cumulativeDose += self.doses[iEvent]
                     dosefromlastrecalculation += self.doses[iEvent]
                     if recalculateEveryQuarterOfGray and dosefromlastrecalculation >= 0.25:
                         self.computeStrandBreaks(classifySites=classifySites)
+                        self._strandBreaksUpToDate = classifySites
                         dosefromlastrecalculation = 0
                     self.Darray.append(self.cumulativeDose)
                     self.DSBarray.append(self.numDSB); self.DSBdirectarray.append(self.numDSBDirect); self.DSBindirectarray.append(self.numDSBIndirect); self.DSBhybridarray.append(self.numDSBHybrid)
@@ -158,8 +196,18 @@ class DamageToDNA:
             self.damageSites.remove(damage)  # Removing to avoid adding the same damage again
 
     def computeStrandBreaks(self, classifySites=True):
-        self.DSBMap = {iCh: {iBp: {1: SubcomponentLesion(0, None, 0, 0), 2: SubcomponentLesion(0, None, 0, 0)} for iBp in
-                  self.damageMap[iCh]} for iCh in self.damageMap}
+        # Only base pairs that still carry a live backbone lesion (subcomponent 2 or 3) can take
+        # part in a DSB, and they are the only ones whose DSBMap entry is ever read: every access
+        # to DSBMap[iCh][iBp] below sits behind a `damageMap[iCh][iBp][2 or 3].type > 0` test that
+        # short-circuits in its favour. Repaired base pairs are never dropped from damageMap
+        # (UpdateDamageMaps only sets type = 0), so building an entry for all of them allocated two
+        # null lesions for thousands of dead base pairs on each of the ~90 time steps. The final map
+        # is identical: the entries skipped here are exactly those the clean-up loop below deletes.
+        # -- HM
+        self.DSBMap = {iCh: {iBp: {1: SubcomponentLesion(0, None, 0, 0), 2: SubcomponentLesion(0, None, 0, 0)}
+                             for iBp, _dm in self.damageMap[iCh].items()
+                             if (2 in _dm and _dm[2].type > 0) or (3 in _dm and _dm[3].type > 0)}
+                       for iCh in self.damageMap}
         DSBPairs = {iCh: {} for iCh in self.damageMap}
         self.SSBMap = {}
         self.BDMap = {}
@@ -222,7 +270,7 @@ class DamageToDNA:
                                     dsbFound = True
                         if dsbFound:
                             break
-                        if iBp-i2 >= 0 and iBp-i2 in self.damageMap[iCh].keys() and 3 in self.damageMap[iCh][iBp-i2].keys():
+                        if iBp-i2 >= 0 and iBp-i2 in self.damageMap[iCh] and 3 in self.damageMap[iCh][iBp-i2]:
                             typeDamageInStrand2 = self.damageMap[iCh][iBp - i2][3].type
                             if i2 > 0 and typeDamageInStrand2 > 0:
                                 if iBp-i2 not in self.DSBMap[iCh]:
@@ -249,7 +297,7 @@ class DamageToDNA:
                                             if iBp-i2-i1 >= 0 and i1 > 0 and typeDamageInStrand1 > 0:
                                                 if iBp-i2-i1 not in self.DSBMap[iCh]:
                                                     self.DSBMap[iCh][iBp - i2 - i1] = {1: SubcomponentLesion(0, None, 0, 0), 2: SubcomponentLesion(0, None, 0, 0)}
-                                                if 1 not in self.DSBMap[iCh][iBp-i2-i1].keys() or self.DSBMap[iCh][iBp-i2-i1][1].type == 0:
+                                                if 1 not in self.DSBMap[iCh][iBp-i2-i1] or self.DSBMap[iCh][iBp-i2-i1][1].type == 0:
                                                     closestPosInStrand1 = iBp-i2-i1
                                                     if typeDamageInStrand1 == 1 or typeDamageInStrand1 == 3:
                                                         adjustedTypeDamageInStrand1 = 1
@@ -276,28 +324,28 @@ class DamageToDNA:
             if iCh not in self.BDMap.keys():
                 self.BDMap[iCh] = {}
             for iBp in self.damageMap[iCh]:
-                if iBp not in self.SSBMap[iCh].keys():
+                if iBp not in self.SSBMap[iCh]:
                     self.SSBMap[iCh][iBp] = {}
-                if iBp not in self.BDMap[iCh].keys():
+                if iBp not in self.BDMap[iCh]:
                     self.BDMap[iCh][iBp] = {}
                 # Single Strand breaks
-                if (2 in self.damageMap[iCh][iBp].keys() and self.damageMap[iCh][iBp][2].type > 0 and (1 not in self.DSBMap[iCh][iBp].keys() or
-                                                                                                  not self.DSBMap[iCh][iBp][1].type > 0)) or (3 in self.damageMap[iCh][iBp].keys() and self.damageMap[iCh][iBp][3].type > 0 and
-                                                                                                (2 not in self.DSBMap[iCh][iBp].keys() or not self.DSBMap[iCh][iBp][2].type > 0)):
-                    if 2 in self.damageMap[iCh][iBp].keys() and self.damageMap[iCh][iBp][2].type > 0:
+                if (2 in self.damageMap[iCh][iBp] and self.damageMap[iCh][iBp][2].type > 0 and (1 not in self.DSBMap[iCh][iBp] or
+                                                                                                  not self.DSBMap[iCh][iBp][1].type > 0)) or (3 in self.damageMap[iCh][iBp] and self.damageMap[iCh][iBp][3].type > 0 and
+                                                                                                (2 not in self.DSBMap[iCh][iBp] or not self.DSBMap[iCh][iBp][2].type > 0)):
+                    if 2 in self.damageMap[iCh][iBp] and self.damageMap[iCh][iBp][2].type > 0:
                         self.SSBMap[iCh][iBp][1] = SubcomponentLesion(self.damageMap[iCh][iBp][2].type, self.damageMap[iCh][iBp][2].position, self.damageMap[iCh][iBp][2].lesiontime, self.damageMap[iCh][iBp][2].particletime)
-                    if 3 in self.damageMap[iCh][iBp].keys() and self.damageMap[iCh][iBp][3].type > 0:
+                    if 3 in self.damageMap[iCh][iBp] and self.damageMap[iCh][iBp][3].type > 0:
                         self.SSBMap[iCh][iBp][2] = SubcomponentLesion(self.damageMap[iCh][iBp][3].type, self.damageMap[iCh][iBp][3].position, self.damageMap[iCh][iBp][3].lesiontime, self.damageMap[iCh][iBp][3].particletime)
                 # Base damages
-                if 1 in self.damageMap[iCh][iBp].keys() and self.damageMap[iCh][iBp][1].type > 0:
+                if 1 in self.damageMap[iCh][iBp] and self.damageMap[iCh][iBp][1].type > 0:
                     self.BDMap[iCh][iBp][1] = SubcomponentLesion(self.damageMap[iCh][iBp][1].type, self.damageMap[iCh][iBp][1].position, self.damageMap[iCh][iBp][1].lesiontime, self.damageMap[iCh][iBp][1].particletime)
-                if 4 in self.damageMap[iCh][iBp].keys() and self.damageMap[iCh][iBp][4].type > 0:
+                if 4 in self.damageMap[iCh][iBp] and self.damageMap[iCh][iBp][4].type > 0:
                     self.BDMap[iCh][iBp][2] = SubcomponentLesion(self.damageMap[iCh][iBp][4].type, self.damageMap[iCh][iBp][4].position, self.damageMap[iCh][iBp][4].lesiontime, self.damageMap[iCh][iBp][4].particletime)
         # Remove all entries with no damage
         # DSB Map
         keys_to_remove = []
         for iCh in self.DSBMap.keys():
-            for iBp in self.DSBMap[iCh].keys():
+            for iBp in self.DSBMap[iCh]:
                 if self.DSBMap[iCh][iBp][1].type == 0 and self.DSBMap[iCh][iBp][2].type == 0:
                     keys_to_remove.append((iCh, iBp))
         for key in keys_to_remove:
@@ -312,16 +360,16 @@ class DamageToDNA:
         # SSB Map
         keys_to_remove = []
         for iCh in self.SSBMap.keys():
-            for iBp in self.SSBMap[iCh].keys():
-                if 1 in self.SSBMap[iCh][iBp].keys() and self.SSBMap[iCh][iBp][1].type == 0:
+            for iBp in self.SSBMap[iCh]:
+                if 1 in self.SSBMap[iCh][iBp] and self.SSBMap[iCh][iBp][1].type == 0:
                     keys_to_remove.append((iCh, iBp, 1))
-                if 2 in self.SSBMap[iCh][iBp].keys() and self.SSBMap[iCh][iBp][2].type == 0:
+                if 2 in self.SSBMap[iCh][iBp] and self.SSBMap[iCh][iBp][2].type == 0:
                     keys_to_remove.append((iCh, iBp, 2))
         for key in keys_to_remove:
             del self.SSBMap[key[0]][key[1]][key[2]]
         keys_to_remove = []
         for iCh in self.SSBMap.keys():
-            for iBp in self.SSBMap[iCh].keys():
+            for iBp in self.SSBMap[iCh]:
                 if len(self.SSBMap[iCh][iBp]) == 0:
                     keys_to_remove.append((iCh, iBp))
         for key in keys_to_remove:
@@ -336,16 +384,16 @@ class DamageToDNA:
         # BD Map
         keys_to_remove = []
         for iCh in self.BDMap.keys():
-            for iBp in self.BDMap[iCh].keys():
-                if 1 in self.BDMap[iCh][iBp].keys() and self.BDMap[iCh][iBp][1].type == 0:
+            for iBp in self.BDMap[iCh]:
+                if 1 in self.BDMap[iCh][iBp] and self.BDMap[iCh][iBp][1].type == 0:
                     keys_to_remove.append((iCh, iBp, 1))
-                if 2 in self.BDMap[iCh][iBp].keys() and self.BDMap[iCh][iBp][2].type == 0:
+                if 2 in self.BDMap[iCh][iBp] and self.BDMap[iCh][iBp][2].type == 0:
                     keys_to_remove.append((iCh, iBp, 2))
         for key in keys_to_remove:
             del self.BDMap[key[0]][key[1]][key[2]]
         keys_to_remove = []
         for iCh in self.BDMap.keys():
-            for iBp in self.BDMap[iCh].keys():
+            for iBp in self.BDMap[iCh]:
                 if len(self.BDMap[iCh][iBp]) == 0:
                     keys_to_remove.append((iCh, iBp))
         for key in keys_to_remove:
@@ -1300,6 +1348,10 @@ class DamageToDNA:
             return int(2 * num_dsb + num_ssb + num_bd)
 
 class SubcomponentLesion:
+    # Millions of these are built per simulated cell. __slots__ drops the per-instance __dict__;
+    # every attribute ever assigned anywhere in the package is listed here. -- HM
+    __slots__ = ('type', 'position', 'lesiontime', 'particletime', 'eventID', 'dsbID', 'complexity')
+
     def __init__(self, type, position, lesiontime, particletime, eventid=0, dsbid=None, complexity=None):
         self.type = type
         self.position = position

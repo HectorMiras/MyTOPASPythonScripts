@@ -71,6 +71,12 @@ class CellEvolution:
             return np.inf
 
     def EvolveOverCycle(self, currenttime, stalled):
+        """Advance the cycle one step. The return value is what DoCellCycle reads as 'inCheckpoint':
+        it is 1, and only then is a fate applied, when the cell is BOTH held (stalled, i.e. the
+        checkpoint returned a death or arrest verdict) AND due to leave its current stage. So the
+        fate of the cell is decided by the damage present at the single instant when the stage
+        transition falls due; verdicts drawn at any other step are discarded. -- HM
+        """
         self.Stalled = stalled
         if currenttime < self.nextTransitionScheduledAt:
             return 0
@@ -83,6 +89,8 @@ class CellEvolution:
             else:
                 self.Stage = self.Stage + 1
             self.nextTransitionScheduledAt = max(self.nextTransitionScheduledAt, currenttime) + self.SampleTimeForNextTransition()
+            # Was an implicit None. Explicit 0: a normal stage advance is not a checkpoint. -- HM
+            return 0
 
     def CheckpointG1S(self, remainingdsb):
         if remainingdsb > self.model.damageThresholdForNecrosisAtG1S:
@@ -94,7 +102,13 @@ class CellEvolution:
         else:
             return 'Continue'
 
-    def CheckpointG2M(self, remainingdsb, misrepaired, chromosomeAberrations):
+    def CheckpointG2M(self, remainingdsb, misrepaired, chromosomeAberrations, lethalMisrepair=None):
+        """The G2/M checkpoint.
+
+        lethalMisrepair is how many of the cell's misrejoins have already been drawn as lethal. It
+        is read only when the model is in 'per_misrejoin' mode, and is optional so that every
+        existing caller keeps working unchanged. -- HM
+        """
         if chromosomeAberrations > 0:
             return 'Apoptosis'
         if remainingdsb > self.model.damageThresholdForNecrosisAtG2M:
@@ -103,7 +117,23 @@ class CellEvolution:
             return 'Apoptosis'
         elif remainingdsb > self.model.damageThresholdForArrestAtG2M:
             return 'Stalled'
-        elif misrepaired > self.model.misrepairThresholdForMitoticCatastrophe:
+        # --- Probabilistic Mitotic Catastrophe --- HM
+        # Every misrejoined DSB is independently lethal with probability q, so p = 1-(1-q)^M. This
+        # is exactly 0 with no misrepair and rises monotonically with the number of misrejoins, and
+        # q is the only parameter. What the mode changes is WHEN that draw is made; see
+        # CellModel.mitoticCatastropheMode.
+        if self.model.mitoticCatastropheMode == 'per_misrejoin':
+            # The draw already happened, once per misrejoin, as each one formed. Here the verdict is
+            # deterministic, so re-evaluating it cannot add lethality.
+            if lethalMisrepair is None:
+                raise ValueError(
+                    "mitoticCatastropheMode is 'per_misrejoin' but CheckpointG2M was called without "
+                    "lethalMisrepair, so the per-misrejoin draws are not being tracked. Either pass "
+                    "the number of misrejoins drawn as lethal, or use mode 'per_mitosis'.")
+            return 'MitoticCatastrophe' if lethalMisrepair > 0 else 'Continue'
+        q = self.model.p_lethal_misrepair
+        p_mc = 1.0 - (1.0 - q) ** misrepaired
+        if np.random.random() < p_mc:
             return 'MitoticCatastrophe'
         else:
             return 'Continue'
@@ -449,20 +479,31 @@ class DSBRepair(TrackPairProcess):
         rs = np.random.random([ntracks, ntracks])
         rs[probmatrix == 0.0] = 1.0
         repaired = rs <= probmatrix
-        # Avoid multiple uses of the same and: pick from maximum to minimum probability
+        # Avoid multiple uses of the same break end: for each end in turn, keep only its most
+        # probable partner among those still free.
+        #
+        # The previous version cleared row `repj` to stop that end being reused as a first index,
+        # but nothing stopped a later `i` from picking it again as a second index, so a break end
+        # could end up in two accepted pairs. DoDSBRepair then set its status twice and appended
+        # two entries to repairedList/misrepairedlist. Measured over 80 cells: 1.1% of all pairs,
+        # but 12.9% of all misrejoins, which is what drives the mitotic catastrophe probability.
+        # -- HM
+        matched = np.zeros(ntracks, dtype=bool)
         for i in range(ntracks):
+            if matched[i]:
+                repaired[i, :] = False
+                continue
             maxFori = 0.0
-            repj = 0
-            for j in range(i+1, ntracks):
-                if repaired[i, j] and probmatrix[i, j] > maxFori:
+            repj = -1
+            for j in range(i + 1, ntracks):
+                if repaired[i, j] and not matched[j] and probmatrix[i, j] > maxFori:
                     maxFori = probmatrix[i, j]
                     repj = j
-            if repj > 0:
-                for k in range(ntracks):
-                    repaired[repj, k] = False
-                for j in range(i+1, ntracks):
-                    if j != repj:
-                        repaired[i, j] = False
+            repaired[i, :] = False
+            if repj >= 0:
+                repaired[i, repj] = True
+                matched[i] = True
+                matched[repj] = True
         return repaired, None, None, None
 
     def GetPairwiseProbabilityForStandardModel(self, betrack1, betrack2, timestep):

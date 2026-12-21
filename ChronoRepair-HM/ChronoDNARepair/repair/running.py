@@ -156,7 +156,7 @@ class Simulator:
 
 class RunManager:
     def __init__(self, timeOptions = [], cellmodel='standard', diffusionmodel='free', dsbrepairmodel='standard', ssbrepairmodel='standard',
-                 bdrepairmodel='standard', nucleusMaxRadius = None, outputs=[DSB, FOCI, MISREPDSB, SSB, BD, SURVIVAL], messages=[],
+                 bdrepairmodel='standard', nucleusMaxRadius = None, outputs=None, messages=[],
                  cellParameters=None, diffusionParameters=None, dsbrepairParameters=None, ssbrepairParameters=None, bdrepairParameters=None,
                  p_lethal_aberration=0.1, p_apoptosis=0.1, time_to_G1S_checkpoint=10 * 3600, time_to_G2M_checkpoint=24 * 3600):
         self.messages = messages
@@ -198,7 +198,14 @@ class RunManager:
         else:
             self.clock = Clock(timeOptions[0], timeOptions[1], timeOptions[2])
         self.nucleusMaxRadius = nucleusMaxRadius
-        self.outputs = outputs
+        # Own copy of the output list. DoDSBRepair removes FOCI from it when the repair model does
+        # not produce foci; with a shared default list that removal leaked into every RunManager
+        # built afterwards in the same process, so the first simulator behaved differently from
+        # the rest. -- HM
+        if outputs is None:
+            self.outputs = [DSB, FOCI, MISREPDSB, SSB, BD, SURVIVAL]
+        else:
+            self.outputs = list(outputs)
         self.runoutputDSB = output.AverageTimeCurveOverRuns()
         self.runoutputFoci = output.AverageTimeCurveOverRuns()
         self.runoutputMisrepairedDSB = output.AverageTimeCurveOverRuns()
@@ -206,6 +213,9 @@ class RunManager:
         self.outputsurvival = []
         self.plotflag = True
         self.currentrun = 0
+        # Defined here as well as per run, so any driver that reaches the checkpoint without going
+        # through Run() still finds it. -- HM
+        self.nLethalMisrepair = 0
 
     def InitializeNewRun(self):
         self.betracks = []
@@ -224,7 +234,7 @@ class RunManager:
                         if dam.DSBMap[iCh][iBp][iCo].type > 0:
                             pos = dam.DSBMap[iCh][iBp][iCo].position
                             time = dam.DSBMap[iCh][iBp][iCo].particletime
-                            if time <= self.clock.CurrentTime and time > self.clock.CurrentTime - self.clock.CurrentTimeStep:
+                            if time <= self.clock.CurrentTime and time > self.clock.CurrentTime - self.clock.ElapsedTimeStep:
                                 newBeStep = tracking.BeStep(pos, time, complexity=dam.DSBMap[iCh][iBp][iCo].complexity)
                                 # Sample heterochromain vs euchromatin
                                 if self.CellActivated:
@@ -244,7 +254,7 @@ class RunManager:
                         if dam.SSBMap[iCh][iBp][iCo].type > 0:
                             pos = dam.SSBMap[iCh][iBp][iCo].position
                             time = dam.SSBMap[iCh][iBp][iCo].particletime
-                            if time <= self.clock.CurrentTime and time > self.clock.CurrentTime - self.clock.CurrentTimeStep:
+                            if time <= self.clock.CurrentTime and time > self.clock.CurrentTime - self.clock.ElapsedTimeStep:
                                 newSSBDamage = tracking.DamageTrack(self.trackid)
                                 newSSBDamage.Time = time
                                 newSSBDamage.Position = pos
@@ -260,7 +270,7 @@ class RunManager:
                         if dam.BDMap[iCh][iBp][iCo].type > 0:
                             pos = dam.BDMap[iCh][iBp][iCo].position
                             time = dam.BDMap[iCh][iBp][iCo].particletime
-                            if time <= self.clock.CurrentTime and time > self.clock.CurrentTime - self.clock.CurrentTimeStep:
+                            if time <= self.clock.CurrentTime and time > self.clock.CurrentTime - self.clock.ElapsedTimeStep:
                                 newBDDamage = tracking.DamageTrack(self.trackid)
                                 newBDDamage.Time = time
                                 newBDDamage.Position = pos
@@ -315,6 +325,8 @@ class RunManager:
             self.repairedList = []
             self.misrepairedlist = []
             self.chromosomeAberrations = []
+            # How many of those misrejoins were drawn as lethal, in 'per_misrejoin' mode. -- HM
+            self.nLethalMisrepair = 0
             self.currentrun += 1
             self.messages.append('Cell ' + str(self.currentrun) + ' of ' + str(self.TotalRuns) + '...')
             if verbose > 0:
@@ -420,18 +432,18 @@ class RunManager:
 
     def DoDiffusion(self):
         for i, t in enumerate(self.betracks):
-            newpos = self.diffusionModel.Diffuse(t, self.clock.CurrentTimeStep)
+            newpos = self.diffusionModel.Diffuse(t, self.clock.ElapsedTimeStep)
             while self._checkPosWithinNucleus(newpos) is False:
-                newpos = self.diffusionModel.Diffuse(t, self.clock.CurrentTimeStep)
+                newpos = self.diffusionModel.Diffuse(t, self.clock.ElapsedTimeStep)
             newstep = tracking.BeStep(newpos, self.clock.CurrentTime, complexity=self.betracks[i].GetLastStep().Complexity)
             newstep.Status = self.betracks[i].GetLastStep().Status
             self.betracks[i].AddNewStep(newstep)
 
     def DoDSBRepair(self):
         if self.CellActivated:
-            repair, self.foci, fociformed, misrepaired = self.dsbRepairModel.Repair(self.betracks, self.clock.PreviousTime, self.clock.CurrentTimeStep, self.foci, self.cell.Stage, self.cell.OxygenConcentration)
+            repair, self.foci, fociformed, misrepaired = self.dsbRepairModel.Repair(self.betracks, self.clock.PreviousTime, self.clock.ElapsedTimeStep, self.foci, self.cell.Stage, self.cell.OxygenConcentration)
         else:
-            repair, self.foci, fociformed, misrepaired = self.dsbRepairModel.Repair(self.betracks, self.clock.PreviousTime, self.clock.CurrentTimeStep, self.foci)
+            repair, self.foci, fociformed, misrepaired = self.dsbRepairModel.Repair(self.betracks, self.clock.PreviousTime, self.clock.ElapsedTimeStep, self.foci)
         if self.foci is None:
             try: self.outputs.remove(FOCI)
             except: pass
@@ -448,11 +460,11 @@ class RunManager:
                     else:
                         self.betracks[i].GetLastStep().Status = MISREPAIRED
                         self.betracks[j].GetLastStep().Status = MISREPAIRED
-                        self.misrepairedlist.append([self.betracks[i], self.betracks[j]])
+                        self._RegisterMisrepair(self.betracks[i], self.betracks[j])
                 elif repair[i, j] and misrepaired is not None and misrepaired[i, j]:
                     self.betracks[i].GetLastStep().Status = MISREPAIRED
                     self.betracks[j].GetLastStep().Status = MISREPAIRED
-                    self.misrepairedlist.append([self.betracks[i], self.betracks[j]])
+                    self._RegisterMisrepair(self.betracks[i], self.betracks[j])
                     if self.betracks[i].DSBid != self.betracks[j].DSBid:
                         self.chromosomeAberrations.append([self.betracks[i], self.betracks[j]])
                 elif repair[i, j] and misrepaired is not None and not misrepaired[i, j]:
@@ -460,16 +472,34 @@ class RunManager:
                     self.betracks[j].GetLastStep().Status = REPAIRED
                     self.repairedList.append([self.betracks[i], self.betracks[j]])
 
+    def _RegisterMisrepair(self, betrackA, betrackB):
+        """Record one misrejoin and, in 'per_misrejoin' mode, draw once whether it is lethal.
+
+        Drawing here instead of at the checkpoint is what makes the verdict idempotent: a cell that
+        passes through mitosis several times is no longer judged afresh each time. In the default
+        'per_mitosis' mode nothing is drawn here, so the random stream is untouched. -- HM
+        """
+        self.misrepairedlist.append([betrackA, betrackB])
+        # getattr: with cellmodel 'none' there is no self.cell at all, and an older pars dict has no
+        # mitoticCatastropheMode. Both must keep working.
+        cell = getattr(self, 'cell', None)
+        if cell is None:
+            return
+        if getattr(cell.model, 'mitoticCatastropheMode', 'per_mitosis') != 'per_misrejoin':
+            return
+        if np.random.random() < cell.model.p_lethal_misrepair:
+            self.nLethalMisrepair += 1
+
     def DoSSBRepair(self):
         for i in range(len(self.ssbdamages)):
             if self.ssbdamages[i].Status == DAMAGED:
-                if self.ssbRepairModel.Repair(self.ssbdamages[i], self.clock.CurrentTimeStep):
+                if self.ssbRepairModel.Repair(self.ssbdamages[i], self.clock.ElapsedTimeStep):
                     self.ssbdamages[i].Status = REPAIRED
 
     def DoBDRepair(self):
         for i in range(len(self.bdamages)):
             if self.bdamages[i].Status == DAMAGED:
-                if self.bdRepairModel.Repair(self.clock.CurrentTimeStep):
+                if self.bdRepairModel.Repair(self.clock.ElapsedTimeStep):
                     self.bdamages[i].Status = REPAIRED
 
     def DoCellCycle(self):
@@ -525,7 +555,8 @@ class RunManager:
         if self.cell.Stage == 1:
             return self.cell.CheckpointG1S(self.numDSB)
         if self.cell.Stage == 3:
-            return self.cell.CheckpointG2M(self.numDSB, len(self.misrepairedlist), len(self.chromosomeAberrations))
+            return self.cell.CheckpointG2M(self.numDSB, len(self.misrepairedlist), len(self.chromosomeAberrations),
+                                           self.nLethalMisrepair)
 
     def CountCurrentDSB(self):
         self.numDSB = self.damage.numDSB
@@ -599,6 +630,9 @@ class RunManager:
             pos = np.array(pos)
             if np.sqrt(np.sum(np.power(pos, 2))) > self.nucleusMaxRadius:
                 return False
+            # Used to fall through returning None, which only works because the single caller
+            # tests `is False`. Any `if _checkPosWithinNucleus(p):` would have been always false. -- HM
+            return True
 
     @property
     def CellActivated(self):
@@ -669,6 +703,50 @@ class Clock:
             self.timepoints = np.linspace(initialTime, finalTime, nSteps)
         else:
             self.timepoints = listOfTimePoints
+        self._validateTimePoints()
+
+    def _validateTimePoints(self):
+        """Reject a time grid that would silently corrupt the simulation, and check the invariant
+        the lesion-admission window depends on.
+
+        Two different things are checked here, and they are worth different amounts:
+
+        1. The grid itself must be at least two finite, strictly increasing points. A duplicated or
+           out-of-order point yields a zero or negative time step, which makes every repair
+           probability `1 - exp(-rate * dt)` zero or negative and the diffusion step a NaN, with no
+           error anywhere. This is the check that can actually catch a bad input.
+        2. The admission windows `(CurrentTime - ElapsedTimeStep, CurrentTime]` must tile the axis
+           with no gap and no overlap. For ElapsedTimeStep this is close to a tautology, so it
+           catches no input: it is a regression guard. InitializeNewTracks admits a lesion exactly
+           once because of this property, and using CurrentTimeStep there instead - the interval
+           ahead rather than the one just closed - breaks it wherever the grid changes resolution:
+           a coarsening grid admits lesions twice and a refining one never admits them at all.
+        -- HM
+        """
+        tp = np.asarray(self.timepoints, dtype=float)
+        if tp.size < 2:
+            raise ValueError(f"Clock needs at least 2 time points, got {tp.size}. With custom time "
+                             f"points, pass the list as the 4th element of timeOptions.")
+        if not np.all(np.isfinite(tp)):
+            raise ValueError("Clock time points must all be finite.")
+        diffs = np.diff(tp)
+        if np.any(diffs <= 0):
+            i = int(np.argmin(diffs))
+            raise ValueError(f"Clock time points must be strictly increasing: point {i} is {tp[i]} "
+                             f"and point {i+1} is {tp[i+1]}. A non-increasing grid gives a zero or "
+                             f"negative time step, which silently zeroes every repair probability.")
+        savedIndex = self.CurrentIndex
+        try:
+            for i in range(1, tp.size):
+                self.CurrentIndex = i
+                if abs((self.CurrentTime - self.ElapsedTimeStep) - tp[i - 1]) > 1e-6:
+                    raise AssertionError(
+                        f"Lesion-admission windows no longer tile the time axis at index {i}: the "
+                        f"window of the step ending at {tp[i]} s opens at "
+                        f"{self.CurrentTime - self.ElapsedTimeStep} s instead of {tp[i-1]} s. "
+                        f"Lesions would be admitted twice or not at all. Check ElapsedTimeStep.")
+        finally:
+            self.CurrentIndex = savedIndex
 
     def AdvanceTimeStep(self):
         self.CurrentIndex = self._currentindex + 1
@@ -689,10 +767,25 @@ class Clock:
 
     @property
     def CurrentTimeStep(self):
+        """Length of the interval that STARTS at the current time point (the one ahead)."""
         if self.CurrentIndex < len(self.timepoints) - 1:
             return self.timepoints[self.CurrentIndex + 1] - self.timepoints[self.CurrentIndex]
         else:
             return self.timepoints[-1] - self.timepoints[-2]
+
+    @property
+    def ElapsedTimeStep(self):
+        """Length of the interval that just ENDED at the current time point.
+
+        This is the time the processes of a step have actually had to act, and it is what the
+        repair, diffusion and damage-repair steps use. It differs from CurrentTimeStep only where
+        a custom list of time points changes resolution: with the 1 h / 3 h / 12 h schedule of the
+        I-125 script, CurrentTimeStep hands the step at 48 h the 3 h interval that is still to come
+        instead of the 1 h just elapsed, and likewise at 120 h. -- HM
+        """
+        if self.CurrentIndex <= 0:
+            return self.timepoints[1] - self.timepoints[0]
+        return self.timepoints[self.CurrentIndex] - self.timepoints[self.CurrentIndex - 1]
 
     @property
     def PreviousTime(self):

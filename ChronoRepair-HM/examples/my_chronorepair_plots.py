@@ -13,8 +13,16 @@ def plot_timeofdeath_histogram(csvpath, nbin=6, causes=["MitoticCatastrophe", "A
     """
     # Read CSV
     df = pd.read_csv(csvpath)
+    # Nothing to plot if no cell died: on an empty frame the filter below returns an empty
+    # DataFrame instead of a boolean mask, which drops the columns and raises a KeyError.
+    if df.empty or 'Time of Death (h)' not in df.columns:
+        print(f"No cell deaths recorded in {csvpath}: nothing to plot.")
+        return
     # Filter out rows with N/A or missing time of death
-    df = df[df['Time of Death (h)'].apply(lambda x: str(x).replace('.', '', 1).isdigit())]
+    df = df[df['Time of Death (h)'].apply(lambda x: str(x).replace('.', '', 1).isdigit())].copy()
+    if df.empty:
+        print(f"No valid time of death data in {csvpath}: nothing to plot.")
+        return
     df['Time of Death (h)'] = df['Time of Death (h)'].astype(float)
     # Prepare data for each cause
     data = []
@@ -50,7 +58,10 @@ def plot_timeofdeath_histogram(csvpath, nbin=6, causes=["MitoticCatastrophe", "A
     os.makedirs(csv_dir, exist_ok=True)
     plot_path = os.path.join(csv_dir, 'time_of_death_histogram.png')
     plt.savefig(plot_path, dpi=300, bbox_inches='tight')
-    plt.show()
+    # Close instead of show: the figure is already on disk, and under an interactive backend
+    # plt.show() blocks until the window is closed by hand, which stalls a batch run at the end.
+    # Closing also frees the figure, so a long run does not pile them up in memory.
+    plt.close()
 
 
 def plot_DSBremaining(dsb_csv_path, std_type='std'):
@@ -88,7 +99,10 @@ def plot_DSBremaining(dsb_csv_path, std_type='std'):
     os.makedirs(csv_dir, exist_ok=True)
     plot_path = os.path.join(csv_dir, 'RemainingDSB.png')
     plt.savefig(plot_path, dpi=300, bbox_inches='tight')
-    plt.show()
+    # Close instead of show: the figure is already on disk, and under an interactive backend
+    # plt.show() blocks until the window is closed by hand, which stalls a batch run at the end.
+    # Closing also frees the figure, so a long run does not pile them up in memory.
+    plt.close()
 
 
 def plot_everything_in_dir(results_dir):
@@ -109,5 +123,5 @@ def plot_everything_in_dir(results_dir):
                 print(f"Plotting time of death histogram from {filename}")
                 plot_timeofdeath_histogram(filepath, nbin=6, causes=["MitoticCatastrophe", "Apoptosis", "Necrosis"])
 
-results_dir = '/home/radiofisica/hector/mytopassimulations/TOPAS_CellsNPs/work/CellColony-med0-cell0/chronorepair'
-plot_everything_in_dir(results_dir)
+# results_dir = '/home/radiofisica/hector/mytopassimulations/TOPAS_CellsNPs/work/CellColony-med0-cell0/chronorepair'
+# plot_everything_in_dir(results_dir)
