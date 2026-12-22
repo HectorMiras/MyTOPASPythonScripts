@@ -72,9 +72,34 @@ to it**; everything else is measured or taken from the literature, so the single
 exactly one degree of freedom. Confirmed at 800 cells: SF = 0.5600 +- 0.0651, standard error of the
 mean 0.0206. The fit resolves M_half only to about +- 0.5.
 
-The G1/S checkpoint is set **p53-defective** (necrosis and apoptosis thresholds out of reach, arrest
-kept at 8), because MDA-MB-231 carries p53 R280K. That is a decision about the cell line, taken
-before the fit and not by looking at the survival it produced.
+The G1/S checkpoint is set **p53-defective**: all three thresholds out of reach, so it neither kills
+nor arrests. MDA-MB-231 carries p53 R280K, and p53 -> p21 -> CDK2 inhibition *is* the G1 checkpoint,
+so arrest is the first thing such a line loses. (An earlier version kept `arrest_G1S` at 8; that was
+backwards. Correcting it leaves survival alone -- 0.5600 to 0.5550, 0.21 sigma, no refit of q -- but
+drops the arrested population from 20.70 to 1.60 of 80.) Switching the whole cascade off introduces
+no deaths: necrosis, apoptosis and arrest are independent tests on the same DSB count, tested in that
+order, so with all three unreachable `CheckpointG1S` returns 'Continue' for ever. This is a decision
+about the cell line, taken before the fit and not by looking at the survival it produced.
+
+**The cause labels name mechanisms, not modalities of death.** Mitotic catastrophe is not itself a
+way of dying: it is an aberrant mitosis that goes on to apoptosis, necrosis or senescence, none of
+which this model distinguishes. Read `MitoticCatastrophe` as lethality that scales with accumulated
+misrejoins and is judged on entering mitosis, and `q` as an effective probability of losing
+reproductive capacity per misrejoin. The stats summary now says so, so that "100% mitotic
+catastrophe" is not read as a biological claim. The core's strings and the CSVs keep their names.
+
+**Gap, with G1/S off: dying requires reaching the G2/M checkpoint**, so there is no interphase death
+route at all. p53-independent apoptosis and replication-error death are unrepresented, and a cell
+that never cycles cannot die. The damage-driven route does exist (the G2/M thresholds) but is nearly
+always inert, because the median DSB count at the decisive step is 1: that step usually falls long
+after the damage is repaired, and only 3-5% of decisions happen during irradiation. A missing trigger,
+not a missing mechanism -- the single-instant problem again.
+
+**Cells that complete no mitosis are the dead ones, not a separate finding.** The fatal verdict is
+delivered at G2/M, the gate *before* mitosis, so a cell killed there never reaches G1 and records
+zero divisions. Measured over 800 cells: 338 never divided, 356 died, 444 lived; all 338 are dead
+(no `Alive-neverDivided` is ever listed) and the other 18 deaths divided at least once first. What is
+informative is the survivors' count, 2.92 divisions, hence the ~8.5-cell colony.
 
 Two things follow, and both matter before reading any result:
 

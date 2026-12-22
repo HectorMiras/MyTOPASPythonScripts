@@ -456,9 +456,30 @@ R.append(f"Completed divisions per cell: mean {_mitoses.mean():.2f}, max {int(_m
 _pending = np.array([r.get('lethal_misrepair_pending', 0) for r in results], dtype=float)
 _alive_pending = sum(1 for r in results if r['surviving'] and r.get('lethal_misrepair_pending', 0) > 0)
 R.append(f"Alive at the end but carrying a lethal misrejoin: {_alive_pending} of {len(results)}")
+# The core's cause strings name cytological modalities the model does not actually simulate. The
+# report prints what the mechanism IS, so a reader does not take "MitoticCatastrophe: 100%" as a
+# claim about how the cells die. Only the report is relabelled; the core strings and the CSVs keep
+# their names, so nothing downstream breaks. -- HM
+CAUSE_LABEL = {
+    'MitoticCatastrophe': 'MitoticCatastrophe [misrejoin-dependent reproductive death, judged at mitosis]',
+    'Apoptosis': 'Apoptosis [DSB count over threshold at a checkpoint]',
+    'Necrosis': 'Necrosis [DSB count over threshold at a checkpoint]',
+}
 R.append("Deaths by cause (mean ± std):")
 for cause, stats in death_cause_stats.items():
-    R.append(f"  {cause}: {stats['mean']:.2f} ± {stats['std']:.2f}")
+    R.append(f"  {CAUSE_LABEL.get(cause, cause)}: {stats['mean']:.2f} ± {stats['std']:.2f}")
+R.append("  NOTE ON THE LABELS. These name mechanisms in the model, not modalities of cell death.")
+R.append("  Mitotic catastrophe is not itself a way of dying: it is an aberrant mitosis that goes on")
+R.append("  to apoptosis, necrosis or senescence, none of which this model distinguishes. Read")
+R.append("  'MitoticCatastrophe' as lethality that scales with accumulated misrejoins and is judged")
+R.append("  on entering mitosis, whatever executes it. Read q the same way: an effective probability")
+R.append("  of losing reproductive capacity per misrejoin, standing in for several real mechanisms.")
+R.append("  GAP, with the G1/S checkpoint switched off: dying requires reaching the G2/M checkpoint,")
+R.append("  so this configuration has NO interphase death route. p53-independent apoptosis and")
+R.append("  replication-error death are not represented, and a cell that never cycles cannot die.")
+R.append("  The damage-driven route does exist (the G2/M thresholds) but is nearly always inert: the")
+R.append("  median DSB count at the decisive step is 1, because that step typically falls long after")
+R.append("  the damage is repaired. That is the single-instant problem, not a missing mechanism.")
 R.append("Final state of all cells (mean ± std):")
 for state, stats in state_stats.items():
     R.append(f"  {state}: {stats['mean']:.2f} ± {stats['std']:.2f}")

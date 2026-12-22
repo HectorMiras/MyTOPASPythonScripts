@@ -533,6 +533,88 @@ estructural». Con un único punto esas dos situaciones son indistinguibles.
 Lo que rompería la degeneración: **SF a más de una dosis**. Con dos o tres puntos se puede separar
 `q` de los umbrales.
 
+## 6ter. Correcciones tras revisión externa (2026-12-22)
+
+Revisión de ChatGPT sobre la descripción de este documento (no vio el código). Tres de sus puntos
+obligan a corregir, y uno de ellos es un error mío.
+
+### Error corregido: conservar el arresto en G1/S estaba al revés
+
+Apagué las muertes de G1/S pero mantuve `arrest_G1S = 8`, justificándolo con que «el arresto en G1 no
+es íntegramente p53-dependiente». **Eso estaba invertido.** La vía p53 → p21 → inhibición de CDK2
+*es* el punto de control G1, y su pérdida es la consecuencia más canónica de un p53 no funcional: el
+arresto es lo **primero** que una línea R280K debería perder.
+
+Medido sobre 800 células con `q` calibrado:
+
+| | SF | arrestadas vivas |
+|---|---|---|
+| `arrest_G1S = 8` | 0,5600 ± 0,0651 | 20,70 de 80 |
+| `arrest_G1S` fuera de alcance | 0,5550 ± 0,0380 | **1,60** de 80 |
+
+La supervivencia no se mueve (0,21 σ, así que **`q` no necesita reajuste**), pero cerca de **una
+cuarta parte de las células estaba siendo arrestada por un punto de control que esta línea no
+debería tener**. Corregido: los tres umbrales de G1/S fuera de alcance. No introduce ninguna muerte,
+porque la cascada prueba necrosis → apoptosis → arresto y con los tres inalcanzables devuelve
+`'Continue'` siempre; fallar el arresto no se encamina a muerte en este código.
+
+### Las etiquetas de muerte nombran mecanismos, no modalidades
+
+Tiene razón en que **la catástrofe mitótica no es por sí misma una modalidad de muerte**, sino una
+mitosis aberrante que desemboca en apoptosis, necrosis o senescencia. El modelo no distingue ninguna
+de las tres. Léase `MitoticCatastrophe` como *letalidad que escala con las malas reuniones
+acumuladas y se juzga al entrar en mitosis*, sea lo que sea que la ejecute; y `q` como probabilidad
+efectiva de pérdida de capacidad reproductiva por mala reunión. El informe lo dice ahora
+explícitamente, para que «100% catástrofe mitótica» no se lea como una afirmación biológica.
+
+Su cita de apoptosis observada en MDA-MB-231 irradiadas **no discrimina**: si la catástrofe mitótica
+se ejecuta como apoptosis, observar apoptosis es justo lo que el modelo predice. Es compatible, no
+contraria.
+
+### Hueco real: no hay muerte en interfase
+
+Con G1/S apagado, **morir exige alcanzar el punto de control G2/M**. No hay vía de muerte en
+interfase, así que la apoptosis independiente de p53 y la muerte por errores de replicación no están
+representadas, y una célula que no cicla es inmortal. Es un hueco estructural, no de nombre, y pesa
+sobre la extrapolación a nanopartículas: si parte de la letalidad real no depende de dividirse y en
+el modelo toda depende, las formas dosis-respuesta divergen, y con un solo punto de calibración eso
+es invisible.
+
+Matiz: la vía dirigida por daño **existe** (los umbrales de G2/M, 24 y 48 DSB) pero está casi siempre
+inerte, porque la mediana de DSB en el instante decisivo es 1: ese instante cae mucho después de que
+el daño se repare, y sólo el 3–5% de las decisiones ocurren durante la irradiación. No falta el
+mecanismo: lo desactiva el problema del instante puntual (§3.1). Otro argumento, por camino distinto,
+para la propuesta C.
+
+### Otros dos puntos suyos, aceptados
+
+- Los umbrales de muerte no se deducen del de arresto por factores multiplicativos. Ya estaba dicho
+  en §6 como decisión de modelado y no dato.
+- Que ~50% de los intercambios sean asimétricos **no es** P(muerte | intercambio intercromosómico):
+  son magnitudes distintas. §5.5 encadenaba eso demasiado rápido. La cadena tiene dos pasos con
+  pérdida: una «mala reunión» del modelo no es un intercambio citogenético, y no todo dicéntrico
+  mata. Debilita el «usar 0,5» que quedaba como pendiente.
+
+### Un punto suyo que no aplica
+
+Advierte de no usar las células que no completan mitosis para justificar la calibración, por ser
+salida del simulador y no dato independiente. Correcto como principio, pero **no es lo que se hizo**:
+la calibración usó únicamente SF = 0,56. Ese recuento se usó como diagnóstico, y de hecho **no es
+información nueva**: las células sin mitosis son, casi exactamente, las muertas (§3.7 bis).
+
+### 3.7 bis. Por qué ~43% de las células no completa ninguna mitosis
+
+No es un hallazgo sobre proliferación: es **el recuento de muertes con otro disfraz**. El veredicto
+fatal se dicta en el punto de control **G2/M**, que es la puerta *anterior* a la mitosis, así que una
+célula ejecutada allí nunca pasa por M hacia G1 y registra cero divisiones.
+
+Comprobado en la tanda vigente de 800 células: 338 sin dividirse, 356 muertes, 444 vivas. Las 338
+están todas muertas —el informe no lista ni una sola `Alive-neverDivided`—, y las 18 muertes
+restantes son células que llegaron a dividirse alguna vez antes de morir en un G2/M posterior.
+
+Lo que sí es informativo es el recuento en las **supervivientes**: 2,92 divisiones de media, de donde
+sale la colonia de ~8,5 células frente a las 50 contables (§3.7).
+
 ## 7. Referencias
 
 Las fuentes de PubMed se citan con su DOI, como exige la herramienta de consulta.
