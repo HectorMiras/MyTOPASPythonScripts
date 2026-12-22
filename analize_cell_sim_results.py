@@ -132,6 +132,10 @@ def multirun_processing(maxruns, filebase, save_json=False, random_sampling=True
         'NP_el': 'PhaseSpace_NP',
        # 'GValues': 'IRTGValue',
       #  'NumberOfMolecules': 'NumberOfMoleculesAtTime',
+        # A switch, not a file name: the loop below dispatches on result_key and its last branch
+        # excludes 'DNADamage' on purpose, so this value is never opened (no file is called that;
+        # the real ones are DNADamage_sdd.txt and DNADamage.phsp, read by process_multirun_dnadamage
+        # further down). Comment this line out to skip the damage analysis.
         'DNADamage': 'DNADamage'
     }
     
@@ -311,9 +315,14 @@ def multirun_processing(maxruns, filebase, save_json=False, random_sampling=True
             df_molecules.index.name = 'Run'
             df_list.append(df_molecules)
     
-    # Process DNA damage results
-    Cell_results['DNADamage'] = process_multirun_dnadamage(filebase, dose=-1,
-                                                           run_dirs=selected_run_dirs)
+    # Process DNA damage results. Commenting the 'DNADamage' entry out of Cell_results_files now
+    # really switches this off; until this guard existed it did not, because this call was
+    # unconditional and the entry was never dispatched by the loop above. With it off,
+    # Cell_results['DNADamage'] stays the empty dict set at the top and every reader of it already
+    # tests for that.
+    if 'DNADamage' in Cell_results_files:
+        Cell_results['DNADamage'] = process_multirun_dnadamage(filebase, dose=-1,
+                                                               run_dirs=selected_run_dirs)
     
 
     # Save results to table
