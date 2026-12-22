@@ -155,6 +155,16 @@ not validated**: one 80-cell run each is all the evidence there is.
 | `foci_nocycle` | 0.6875 | 2.36 | 25 MC |
 | `foci_cycle` | 0.7750 | 2.81 | 9 MC + 9 apoptosis |
 
+`foci_cycle` has since been calibrated against the same control point in
+`examples/I125_cellsnp_exposure_focicycle.ini`: `misrejoins_at_half_lethality = 2.3` (q = 0.2602)
+gives SF = 0.5625 +- 0.0306, 0.26 sigma from 0.56. **q is not transferable between the models**:
+`standard` pairs break ends geometrically and carries a median of 8 misrejoins at the decisive step,
+`foci_cycle` draws misrepair from `pMisrepair * complexity/2` and carries 2, so each one has to be
+3.5x as lethal. Using one model's q with the other moves survival by about 0.18. Note also that
+`foci_cycle` splits its deaths (216 mitotic catastrophe, 134 apoptosis over 800 cells) where
+`standard` kills only by mitotic catastrophe, because its faster repair leaves a DSB count that the
+G2/M apoptosis threshold can still reach.
+
 What was wrong, all in `processes.py` unless said otherwise:
 
 1. **Dedup** (all three): one break end could land in two accepted pairs, because the loop cleared
