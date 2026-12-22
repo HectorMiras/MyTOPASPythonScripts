@@ -217,6 +217,7 @@ class RunManager:
         # through Run() still finds it. -- HM
         self.nLethalMisrepair = 0
         self.damageHistory = []
+        self.nCompletedMitoses = 0
 
     def InitializeNewRun(self):
         self.betracks = []
@@ -330,6 +331,8 @@ class RunManager:
             self.nLethalMisrepair = 0
             # (time, numDSB) for the checkpoint integration window. -- HM
             self.damageHistory = []
+            # Divisions the cell actually completed, i.e. M -> G1 transitions. -- HM
+            self.nCompletedMitoses = 0
             self.currentrun += 1
             self.messages.append('Cell ' + str(self.currentrun) + ' of ' + str(self.TotalRuns) + '...')
             if verbose > 0:
@@ -543,6 +546,10 @@ class RunManager:
                         self.celloutput.MadeCheckpointG2M = True
 
             newstage = self.cell.Stage
+            # Leaving M for G1 is one division completed. Counted because a cell that is merely
+            # alive has not shown it can still proliferate, which is what a colony needs. -- HM
+            if stage == 4 and newstage == 1:
+                self.nCompletedMitoses += 1
             if stage != newstage:
                 print('Cell stage: ' + str(stage) + ' -> ' + str(newstage) + ' at time ' + str(self.clock.CurrentTime/3600) + ' hours')
                 # Update heterochromatin status

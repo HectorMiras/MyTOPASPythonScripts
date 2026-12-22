@@ -302,9 +302,15 @@ for rep, rep_results in enumerate(results_by_rep):
     all_varDSBremaining.append(_normalised.var(axis=0))
     # Classify the final state of every cell, not just alive/dead.
     #
-    # A cell is counted as clonogenic only if it is alive AND able to resume cycling. A cell that
-    # ends the simulation with more unrepaired DSB than the G2/M arrest threshold would be held at
-    # its next checkpoint, so it would not form a colony even though the simulation never killed it.
+    # A cell is counted as clonogenic only if it is alive AND would still go on to found a colony.
+    # Three things disqualify an undead cell, in the order they are tested:
+    #   - it ends with more unrepaired DSB than the G2/M arrest threshold, so it would be held at
+    #     its next checkpoint;
+    #   - it carries a misrejoin already drawn as lethal, so it dies at its next mitosis, which
+    #     falls after the last time point;
+    #   - it never completed a division, so it has not shown it can still proliferate.
+    # The last two are switched off by default and enabled from [clonogenic]; see the INI for why
+    # "alive at the end" overcounts on a grid that is shorter than the assay.
     # Cells that were arrested at some point but recovered are counted as clonogenic, and reported
     # separately: in the current model arrest is transient, so recovery is always possible.
     arrest_threshold = cfg.arrestThresholdG2M
@@ -315,6 +321,10 @@ for rep, rep_results in enumerate(results_by_rep):
             state = 'Dead-' + (r['causeofdeath'] or 'Unknown')
         elif r['dsb'][-1] > arrest_threshold:
             state = 'ArrestedAtEnd'
+        elif cfg.excludePendingLethal and r.get('lethal_misrepair_pending', 0) > 0:
+            state = 'Alive-doomedAtNextMitosis'
+        elif r.get('completed_mitoses', 0) < cfg.minCompletedMitoses:
+            state = 'Alive-neverDivided'
         elif r['senescence']:
             state = 'Alive-wasArrested'
             n_clonogenic += 1
@@ -431,7 +441,21 @@ R.append(f"Cell cycle: doubling time {cfg.doublingTime:g} h split as " +
 R.append(f"Mean total cell deaths: {mean_total_deaths:.2f} ± {std_total_deaths:.2f}")
 R.append(f"Mean survival fraction (alive at end): {mean_survival_fraction:.4f} ± {std_survival_fraction:.4f}")
 R.append(f"Mean clonogenic surviving fraction: {mean_clonogenic_fraction:.4f} ± {std_clonogenic_fraction:.4f}")
-R.append(f"  (excludes cells alive but still holding > {arrest_threshold:g} unrepaired DSB at the end)")
+R.append(f"  (excludes cells alive but still holding > {arrest_threshold:g} unrepaired DSB at the end"
+         + (", carrying a lethal misrejoin" if cfg.excludePendingLethal else "")
+         + (f", or with fewer than {cfg.minCompletedMitoses} completed divisions"
+            if cfg.minCompletedMitoses > 0 else "") + ")")
+# How far the run is from the assay it stands in for: a countable colony needs ~50 cells.
+_divisions = simulation_end_s / 3600.0 / cfg.doublingTime
+R.append(f"Divisions the grid allows: {_divisions:.2f} ({simulation_end_s/3600:.0f} h / {cfg.doublingTime:g} h), "
+         f"so at most {2**_divisions:.0f} cells; a countable colony needs ~50, i.e. "
+         f"{np.log2(50):.1f} divisions = {np.log2(50)*cfg.doublingTime:.0f} h")
+_mitoses = np.array([r.get('completed_mitoses', 0) for r in results], dtype=float)
+R.append(f"Completed divisions per cell: mean {_mitoses.mean():.2f}, max {int(_mitoses.max())}, "
+         f"never divided {int((_mitoses == 0).sum())} of {len(_mitoses)}")
+_pending = np.array([r.get('lethal_misrepair_pending', 0) for r in results], dtype=float)
+_alive_pending = sum(1 for r in results if r['surviving'] and r.get('lethal_misrepair_pending', 0) > 0)
+R.append(f"Alive at the end but carrying a lethal misrejoin: {_alive_pending} of {len(results)}")
 R.append("Deaths by cause (mean ± std):")
 for cause, stats in death_cause_stats.items():
     R.append(f"  {cause}: {stats['mean']:.2f} ± {stats['std']:.2f}")

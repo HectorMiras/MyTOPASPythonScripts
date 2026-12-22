@@ -264,6 +264,15 @@ class ExperimentConfig:
                     f"after the factors are applied, or the later branches become unreachable; got "
                     f"necrosis={nec:g}, apoptosis={apo:g}, arrest={arr:g}")
 
+        # ---- what counts as a colony -------------------------------------
+        # The assay counts a colony of at least ~50 cells, which at a 65 h doubling time needs about
+        # 5.6 divisions, or 367 h. This grid ends at 312 h, so "alive at the end" is already an
+        # extrapolation; these two make the criterion say what it means. Both default to the old
+        # behaviour (alive, below the arrest threshold).
+        self.minCompletedMitoses = self._positive('clonogenic', 'min_completed_mitoses', int,
+                                                  allow_zero=True, default='0')
+        self.excludePendingLethal = self._get('clonogenic', 'exclude_pending_lethal', bool, 'false')
+
         self.qMitoticCatastrophe = self._mitoticCatastropheLethality()
         # When the lethality of each misrejoin is drawn; see CellModel.mitoticCatastropheMode.
         self.mitoticCatastropheMode = self._choice('mitotic_catastrophe', 'mode',

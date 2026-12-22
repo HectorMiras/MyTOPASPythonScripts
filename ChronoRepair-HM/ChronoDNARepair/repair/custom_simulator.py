@@ -310,6 +310,11 @@ class CustomSimulator(BaseSimulator):
             'decision_time': float(decision.get('time', -1)),
             'decision_dsb': int(decision.get('dsb', -1)),
             'decision_misrepair': int(decision.get('misrepair', -1)),
+            # What a colony needs, beyond simply not being dead: that the cell still divides, and
+            # that it is not already carrying a misrejoin drawn as lethal, which would kill it at
+            # its next mitosis, possibly after the last time point. -- HM
+            'completed_mitoses': int(getattr(self.runManager, 'nCompletedMitoses', 0)),
+            'lethal_misrepair_pending': int(getattr(self.runManager, 'nLethalMisrepair', 0)),
         }
 
     def Run(self, nCells, rereadDamageForNewRuns=True, basepath=None, maxDose=-1, version='2.0', verbose=1, getVideo=False,

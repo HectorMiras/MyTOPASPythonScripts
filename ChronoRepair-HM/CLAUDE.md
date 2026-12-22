@@ -89,6 +89,31 @@ arithmetic mean over the points in the window would misweight them.
 The thresholds are tested in the order necrosis, apoptosis, arrest, so arrest must stay below
 apoptosis or its branch is unreachable. `experiment_config.py` rejects a non-monotone set on load.
 
+## What counts as a colony
+
+The assay scores colonies of >= 50 cells, which at the measured 65 h doubling time needs
+log2(50) = 5.6 divisions, or 367 h. The I-125 grid ends at **312 h**, so it allows at most 4.8
+divisions, about 28 cells: "alive at the end" already extrapolates by roughly one doubling. The
+stats summary now prints that arithmetic, the completed divisions per cell, and how many cells end
+alive carrying a lethal misrejoin.
+
+`RunManager.nCompletedMitoses` counts M -> G1 transitions (a purely additive counter, no behaviour
+change); `CustomSimulator.RunSingleCell` returns it as `completed_mitoses`, alongside
+`lethal_misrepair_pending` from `nLethalMisrepair`. Two INI keys under `[clonogenic]` use them:
+`min_completed_mitoses` (default 0) and `exclude_pending_lethal` (default false), both inert at
+their defaults.
+
+**Measured on the I-125 configuration, both change nothing**, and the reason is worth knowing:
+death and failure to divide almost perfectly coincide. Alive cells complete 2.92 divisions on
+average (min 2, max 4, none with zero); dead cells complete 0.05, with 40 of 42 never dividing. No
+cell at all ends alive with a lethal misrejoin pending. The gate is not dead code --
+`min_completed_mitoses = 3` drops the clonogenic fraction from 0.4750 to 0.3375 -- it simply does
+not bite here.
+
+What the numbers do show is that a survivor reaches only about **8.5 cells**, far short of the 50 a
+countable colony needs. Raising `min_completed_mitoses` to the real 5.6 is meaningless until
+`[time] schedule_h` extends past ~370 h.
+
 ## When the mitotic-catastrophe die is cast
 
 `cellpars['mitoticCatastropheMode']` (INI: `[mitotic_catastrophe] mode`) chooses this; both modes

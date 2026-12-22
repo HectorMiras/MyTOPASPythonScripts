@@ -223,6 +223,33 @@ Detallados en `../CLAUDE.md`. Los que afectan a este modelo:
 
 ---
 
+### 3.7 El criterio de colonia es más corto que el ensayo
+
+El ensayo cuenta colonias de **≥ 50 células**, que con el tiempo de duplicación medido de 65 h exige
+log2(50) = 5,6 divisiones, o **367 h**. La rejilla termina a las **312 h**: admite como mucho 4,8
+divisiones, unas 28 células. Es decir, «viva al final» ya extrapola una duplicación larga.
+
+Medido sobre 80 células: las vivas completan **2,92 divisiones** de media (mínimo 2, máximo 4), lo
+que implica una colonia de unas **8,5 células**, muy por debajo de las 50 contables.
+
+Dos recuentos que el simulador puede corregir, ambos implementados y configurables en
+`[clonogenic]`, inertes por defecto:
+
+- `min_completed_mitoses`: exigir divisiones completadas (M → G1). Una célula que no se divide no
+  forma colonia por mucho que no esté muerta.
+- `exclude_pending_lethal`: en modo `per_misrejoin` una célula puede llegar viva al final llevando
+  ya una mala reunión sorteada como letal; morirá en su siguiente mitosis, pasado el último punto
+  temporal.
+
+**Los dos resultan nulos en esta configuración**, y la razón es informativa: morir y no dividirse
+casi coinciden. Las muertas completan 0,05 divisiones, con 40 de 42 que no se dividen nunca, y
+*ninguna* célula acaba viva con una marca letal pendiente. La puerta funciona —con
+`min_completed_mitoses = 3` la fracción cae de 0,4750 a 0,3375— simplemente no muerde aquí.
+
+Queda pendiente, y sí sería modelado nuevo: estimar el **tamaño** de colonia tratando el linaje como
+un proceso de ramificación, con probabilidad de hija viable (1−q)^M. Es posprocesado puro, pero exige
+una hipótesis sobre cómo se reparten las aberraciones entre las hijas.
+
 ## 4. Propuestas de mejora
 
 ### Propuesta A — que el punto de control integre el daño — **IMPLEMENTADA (2026-12-22)**
