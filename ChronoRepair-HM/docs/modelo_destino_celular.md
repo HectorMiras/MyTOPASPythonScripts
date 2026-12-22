@@ -487,6 +487,52 @@ Cantidades que el modelo debería reproducir, en lugar de recibir como entrada:
 
 ---
 
+## 6bis. Calibración contra el único dato experimental (2026-12-22)
+
+**Dato:** SF = 0,56 a 0 mg/mL y 3,55 Gy. Uno solo, frente a 14 grados de libertad continuos del
+modelo. Un dato fija exactamente un parámetro, así que el trabajo está en fijar los otros 13 desde
+fuera.
+
+### Secuencia seguida
+
+1. **Cerrar lo estructural, sin mirar el SF.** Modo `per_misrejoin` (orden causal, §3.5) y **control
+   G1/S defectivo** por la mutación p53 R280K de MDA-MB-231 (§3.4, §5.6). Esta última es una
+   decisión sobre la línea celular, tomada por la biología; si se tomase mirando qué valor reproduce
+   el SF, el único dato se habría gastado ahí.
+2. **Fijar desde la literatura y la medida:** duplicación 65 h (medida), fracciones del ciclo,
+   umbrales G2/M 10–20 DSB, ventanas de integración, factores a 1,0.
+3. **Una sola perilla: `q`.** Es la menos acotada por fuera (el 0,5 publicado se refiere a
+   intercambios intercromosómicos, que el modelo aún no cuenta), domina el resultado, y es monótona
+   en SF, así que el ajuste es único.
+4. **Ajustar `q` y sólo `q`.**
+
+### Resultado
+
+| M_half | 4,5 | 6,0 | 8,5 | **9,0** | 9,5 | 11,0 |
+|---|---|---|---|---|---|---|
+| q | 0,1428 | 0,1091 | 0,0783 | **0,0741** | 0,0704 | 0,0611 |
+| SF (240 células) | 0,338 | 0,417 | 0,542 | **0,567** | 0,579 | 0,608 |
+
+Confirmado a 800 células: **SF = 0,5600 ± 0,0651** entre repeticiones, error estándar de la media
+0,0206. Que caiga en 0,5600 clavado es coincidencia de redondeo, y 240 células no distinguen 8,5 de
+9,0 (difieren 0,025, por debajo del ruido), así que la cifra honesta es **M_half = 9,0 ± ~0,5**.
+
+### Dos consecuencias que hay que tener presentes
+
+**Este punto ha dejado de ser evidencia.** El modelo reproduce 0,56 por construcción; su crédito
+predictivo a esta dosis es cero. Lo que valida son las condiciones con nanopartículas a dosis
+igualada, y sólo si no se reajusta nada por escenario.
+
+**El modelo ha quedado reducido a un solo mecanismo.** Con G1/S incapaz de matar y los umbrales de
+muerte de G2/M (24 y 48 DSB) nunca alcanzados —la mediana de DSB en el instante decisivo es 1—,
+**las 352 muertes son catástrofe mitótica, el 100%**. Los seis umbrales de DSB son hoy inertes a
+esta dosis. Es decir: un mecanismo, un parámetro ajustado, un dato. El ajuste es exacto porque no
+puede no serlo, y no discrimina entre «bien por las razones correctas» y «bien compensando un error
+estructural». Con un único punto esas dos situaciones son indistinguibles.
+
+Lo que rompería la degeneración: **SF a más de una dosis**. Con dos o tres puntos se puede separar
+`q` de los umbrales.
+
 ## 7. Referencias
 
 Las fuentes de PubMed se citan con su DOI, como exige la herramienta de consulta.

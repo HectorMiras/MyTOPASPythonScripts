@@ -64,6 +64,27 @@ Verified by instrumentation, not by reading. Still open:
 - `RunManager.AddCellOutput` is called once per `RunManager.Run()`, outside its `nRuns` loop, so a call with `nRuns > 1` records only the last cell. Every path in use here runs one cell per call.
 - `Clock` ignores `timeOptions[1]` when a list of custom time points is given: the run ends at the last custom point.
 
+## The calibrated configuration
+
+`examples/I125_cellsnp_exposure.ini` is calibrated against one experimental point, SF = 0.56 at
+0 mg/mL and 3.55 Gy. **`misrejoins_at_half_lethality` (9.0, q = 0.0741) is the only quantity fitted
+to it**; everything else is measured or taken from the literature, so the single datum constrains
+exactly one degree of freedom. Confirmed at 800 cells: SF = 0.5600 +- 0.0651, standard error of the
+mean 0.0206. The fit resolves M_half only to about +- 0.5.
+
+The G1/S checkpoint is set **p53-defective** (necrosis and apoptosis thresholds out of reach, arrest
+kept at 8), because MDA-MB-231 carries p53 R280K. That is a decision about the cell line, taken
+before the fit and not by looking at the survival it produced.
+
+Two things follow, and both matter before reading any result:
+
+- **This dose point is no longer evidence**: the model reproduces 0.56 by construction. Only the
+  nanoparticle conditions at matched dose test it, and only if nothing is refitted per scenario.
+- **Every DSB threshold is now inert at this dose.** With G1/S unable to kill and the G2/M death
+  thresholds (24 and 48) never reached -- median DSB at the decisive step is 1 -- all 352 deaths are
+  mitotic catastrophe. One mechanism, one fitted parameter, one datum: the fit cannot distinguish
+  being right for the right reasons from compensating a structural error. More than one dose would.
+
 ## Model documentation
 
 `docs/modelo_destino_celular.md` (Spanish) describes the cell-fate model as implemented, its open
