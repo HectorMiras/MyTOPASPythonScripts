@@ -270,20 +270,32 @@ class DSBRepair(TrackPairProcess):
         rs = np.random.random([ntracks, ntracks])
         rs[fociformmatrix == 0.0] = 1.0
         fociformed = rs <= fociformmatrix
-        # Avoid multiple uses of the same and: pick from maximum to minimum probability
+        # Avoid multiple uses of the same break end: for each end in turn, keep only its most
+        # probable partner among those still free. One focus consumes the two ends it pairs.
+        #
+        # The previous version cleared row `repj` so that end could not be reused as a FIRST index,
+        # but nothing stopped a later `i` from picking it again as a SECOND index: `fociformed[i',
+        # repj]` survived. It also never checked whether `i` itself had already been taken by an
+        # earlier end. Either way a break end could land in two accepted foci. Same defect, and the
+        # same fix, as RepairStandard, where it was measured at 1.1% of pairs but 12.9% of all
+        # misrejoins; here it matters even more, because in the foci models the misrepair
+        # probability scales with complexity instead of being flat. -- HM
+        matched = np.zeros(ntracks, dtype=bool)
         for i in range(ntracks):
+            if matched[i]:
+                fociformed[i, :] = False
+                continue
             maxFori = 0.0
-            repj = 0
+            repj = -1
             for j in range(i + 1, ntracks):
-                if fociformed[i, j] and fociformmatrix[i, j] > maxFori:
+                if fociformed[i, j] and not matched[j] and fociformmatrix[i, j] > maxFori:
                     maxFori = fociformmatrix[i, j]
                     repj = j
-            if repj > 0:
-                for k in range(ntracks):
-                    fociformed[repj, k] = False
-                for j in range(i + 1, ntracks):
-                    if j != repj:
-                        fociformed[i, j] = False
+            fociformed[i, :] = False
+            if repj >= 0:
+                fociformed[i, repj] = True
+                matched[i] = True
+                matched[repj] = True
         # Sample the times of new foci formation
         for i in range(ntracks):
             for j in range(i + 1, ntracks):
@@ -408,20 +420,32 @@ class DSBRepair(TrackPairProcess):
         rs = np.random.random([ntracks, ntracks])
         rs[fociformmatrix == 0.0] = 1.0
         fociformed = rs <= fociformmatrix
-        # Avoid multiple uses of the same and: pick from maximum to minimum probability
+        # Avoid multiple uses of the same break end: for each end in turn, keep only its most
+        # probable partner among those still free. One focus consumes the two ends it pairs.
+        #
+        # The previous version cleared row `repj` so that end could not be reused as a FIRST index,
+        # but nothing stopped a later `i` from picking it again as a SECOND index: `fociformed[i',
+        # repj]` survived. It also never checked whether `i` itself had already been taken by an
+        # earlier end. Either way a break end could land in two accepted foci. Same defect, and the
+        # same fix, as RepairStandard, where it was measured at 1.1% of pairs but 12.9% of all
+        # misrejoins; here it matters even more, because in the foci models the misrepair
+        # probability scales with complexity instead of being flat. -- HM
+        matched = np.zeros(ntracks, dtype=bool)
         for i in range(ntracks):
+            if matched[i]:
+                fociformed[i, :] = False
+                continue
             maxFori = 0.0
-            repj = 0
+            repj = -1
             for j in range(i + 1, ntracks):
-                if fociformed[i, j] and fociformmatrix[i, j] > maxFori:
+                if fociformed[i, j] and not matched[j] and fociformmatrix[i, j] > maxFori:
                     maxFori = fociformmatrix[i, j]
                     repj = j
-            if repj > 0:
-                for k in range(ntracks):
-                    fociformed[repj, k] = False
-                for j in range(i + 1, ntracks):
-                    if j != repj:
-                        fociformed[i, j] = False
+            fociformed[i, :] = False
+            if repj >= 0:
+                fociformed[i, repj] = True
+                matched[i] = True
+                matched[repj] = True
         # Sample the times of new foci formation
         for i in range(ntracks):
             for j in range(i + 1, ntracks):

@@ -56,7 +56,25 @@ So **a cell's fate is settled by the damage present at the single instant when i
 
 Verified by instrumentation, not by reading. Still open:
 
-- The dedup loop in `RepairThroughFoci` and `RepairThroughCycle` (`processes.py`) still lets one break end land in two accepted pairs: it clears the matched partner's row but not its column. `RepairStandard` had the same defect and is fixed; these two are untouched because no local experiment exercises them.
+- `GetRepairMechanism` (`processes.py`, used only by `foci_cycle`): in the S/G2 branch the MMEJ
+  fallback computes its probability and then **falls through without returning MMEJ** -- the
+  `if np.random.random() < p: return MMEJ` line that the G0/G1 branch has is missing, so when HR and
+  NHEJ both fail their draws the function returns 0 and no focus forms. Also `if stage == 'M'`
+  compares the integer stage against the string `'M'`, so that branch never fires (harmless: the
+  function falls through to `return 0` anyway). Left alone: fixing the first changes which repair
+  pathway is chosen, which is physics, not a defect in bookkeeping.
+- **The foci models are not production-ready.** The dedup defect below is fixed in all three repair
+  models, but a 4-cell smoke test gives SF 0.0000 for `foci_nocycle` and 1.0000 for `foci_cycle`
+  against 0.7500 for `standard`. Four cells prove nothing statistically, but those extremes plus the
+  `GetRepairMechanism` defect mean nobody should use the foci models for production without
+  investigating further. `standard` remains the only validated choice here.
+- Fixed in all three DSB repair models (2026-12-22): the dedup loop let one break end land in two
+  accepted pairs, because it cleared the matched partner's row but not its column, and never checked
+  whether the first end was itself already taken. `RepairStandard` was fixed earlier; the same patch
+  now covers `RepairThroughFoci` and `RepairThroughCycle`. Verified on 2000 random matrices of up to
+  24 ends: 2139 doubly-used ends before, **0 after**. Those synthetic matrices are far denser than
+  real break-end geometry, so the 18% of spurious pairs they show is not a prediction of the effect
+  on a real run; in `RepairStandard` with real damage it was 1.1% of pairs but 12.9% of misrejoins.
 - With `dsbmodel='standard'`, `RepairStandard` returns `misrepaired = None`, so `chromosomeAberrations` is never populated and the `if chromosomeAberrations > 0: return 'Apoptosis'` line of `CheckpointG2M` is unreachable.
 - `Clock.CurrentTimeStep` returns the interval that *starts* at the current time point; `ElapsedTimeStep` returns the one that just ended. The repair, diffusion and lesion-admission steps all use `ElapsedTimeStep`. The two coincide on a uniform grid and differ only where `customTimePoints` changes resolution.
 - `cell.TimeOfDeath` is the decision instant plus a sampled delay, so it can fall past the last time point; such cells are still counted dead.
