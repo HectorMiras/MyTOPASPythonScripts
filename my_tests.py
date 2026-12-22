@@ -2,6 +2,7 @@ import dnadamage_phsp_manager
 import sddparser
 import pprint, os
 import matplotlib.pyplot as plt
+import math
 
 
 def test_dnadamagephsp_read():
@@ -102,7 +103,7 @@ def test_multicell_analysis():
     # Set parameters for multicell processing
     n_cells = 80 # Number of cells to process
     n_runs = 100  # Number of runs per cell
-    base_dir = '../TOPAS_CellsNPs/work/NanoBrachy-CellColony-MDAMB231-med0-cell1'  # Base directory containing cell directories
+    base_dir = '../TOPAS_CellsNPs/work/NanoBrachy-CellColony-MDAMB231-med0-cell0p05'  # Base directory containing cell directories
 
     # Process all cells and their runs
     all_cell_results_med_cell = multicell_processing(n_cells, n_runs, base_dir, save_json=True)
@@ -214,10 +215,65 @@ def test_enhancement_ratios():
         # plt.figure(fig)
         plt.show()
 
-    
+
+def test_check_NP_positions():
+    positions_file = "/home/radiofisica/hector/mytopassimulations/tests/clusteredNPs/positions_in_cell_62262_AuNP15.txt"
+    rnucl_um = 4.65  # microns
+    radius_nm = rnucl_um * 1000.0  # convert to nm
+
+    inside = []  # list of (x,y,z,radial_distance_nm)
+    outside = []
+
+    try:
+        with open(positions_file, 'r') as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith('#'):
+                    continue
+                # Allow either space or comma separated
+                parts = line.replace(',', ' ').split()
+                if len(parts) < 3:
+                    continue
+                try:
+                    x, y, z = map(float, parts[:3])
+                except ValueError:
+                    continue
+                r = math.sqrt(x * x + y * y + z * z)  # distance from origin in nm
+                if r <= radius_nm:
+                    inside.append((x, y, z, r))
+                else:
+                    outside.append((x, y, z, r))
+    except FileNotFoundError:
+        print(f"Positions file not found: {positions_file}")
+        return
+
+    total = len(inside) + len(outside)
+    print(f"Nucleus radius: {rnucl_um} um = {radius_nm:.2f} nm")
+    print(f"Total NP centers read: {total}")
+    print(f"Inside nucleus: {len(inside)}")
+    print(f"Outside nucleus: {len(outside)}")
+    if total > 0:
+        print(f"Fraction inside: {len(inside) / total:.2%}")
+        # Find closest NP to center (origin)
+        all_positions = inside + outside
+        closest = min(all_positions, key=lambda rec: rec[3])
+        print(f"Closest NP to center (x, y, z, r[nm]): {closest}")
+    if inside:
+        print("First 5 NP centers inside (x, y, z, r[nm]):")
+        for rec in inside[:5]:
+            print(rec)
+    if outside:
+        print("First 5 NP centers outside (x, y, z, r[nm]):")
+        for rec in outside[:5]:
+            print(rec)
+
+    return inside, outside
+
 
 # To run the test:
 #test_parseSDDFile()
 # test_multirun()
 test_multicell_analysis()
 # test_enhancement_ratios()
+# test_check_NP_positions()
+# test_check_NP_positions()
