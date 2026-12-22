@@ -404,7 +404,13 @@ class DSBRepair(TrackPairProcess):
             if h == 2: pAccessibility = self.model.MMEJ.prob_MMEJ_heterochromatin
             if h == 1: pAccessibility = (1+self.model.MMEJ.prob_MMEJ_heterochromatin)/2
             p = pProteinAvailability * pAccessibility
-        if stage == 'M':
+            # This return was missing, so in S and G2 the MMEJ fallback computed its probability and
+            # then fell through to `return 0`: when HR and NHEJ both failed their draws no mechanism
+            # was chosen and no focus formed, even though MMEJ should have been tried. The G0/G1
+            # branch above has the same three lines followed by exactly this return. -- HM
+            if np.random.random() < p:
+                return MMEJ
+        if stage == M:
             return 0
         return 0
 
@@ -464,7 +470,17 @@ class DSBRepair(TrackPairProcess):
         # For those foci formed, sample whether they are repaired
         repaired = np.zeros([ntracks, ntracks], dtype=bool)
         for i, f in enumerate(focilist):
-            if f.status == 'Ongoing' and f.formationTime <= currenttime + timestep:
+            # Promote a focus whose formation time has arrived. This was missing BOTH here and at
+            # the creation block above, where RepairThroughCycle sets 'Ongoing' when the sampled
+            # formation time falls inside the step. RepairFoci starts at 'Notformed', so nothing
+            # ever moved a focus out of it and the test below could never pass: no focus in
+            # foci_nocycle ever repaired. Break ends still got locked into foci (IsFixed), so the
+            # DSB count never fell and every cell died of necrosis -- measured SF 0.0000, with all
+            # 158 foci of a cell sitting at 'Notformed' though all had formationTime inside the
+            # step. These two lines are copied from RepairThroughCycle, which has them. -- HM
+            if f.status == 'Notformed' and f.formationTime <= currenttime + timestep:
+                f.status = 'Ongoing'
+            if f.status == 'Ongoing':
                 dist = TimeDistribution('exp', [self.model.mu_repair[min(f.complexity - 2, 18)], self.model.unit_repair])
                 prob = dist.SampleProbabilityForAGivenTime(timestep)
                 if np.random.random() < prob:

@@ -204,7 +204,13 @@ class DSBRepairModel:
             else: self.unit_resolve = pars['unit_resolve']
             if pars is None or 'proteinAvailability' not in pars.keys(): self.proteinAvailability = 1.0
             else: self.proteinAvailability = pars['proteinAvailability']
-            if pars is None or 'sigma' not in pars.keys(): self.sigmaDistance = 0.
+            if pars is None or 'sigma' not in pars.keys(): self.sigmaDistance = 0.25
+            # 0.25 um, was 0. -- not a width but an unset default. GetFociFormationProbability
+            # computes exp(-d^2/(2*sigma^2)), so a sigma of zero silently makes every pair's
+            # formation probability 0 (nan at d=0, since numpy does not raise): no focus ever
+            # forms, no DSB is ever repaired, and every cell dies of necrosis once the count
+            # passes that threshold. Measured before the fix: SF 0.0000. 0.25 um is what both
+            # 'standard' and 'foci_cycle' use. -- HM
             else: self.sigmaDistance = pars['sigma']
             if pars is None or 'sigmaunits' not in pars.keys(): self.sigmaDistanceUnits = 'um'
             else: self.sigmaDistanceUnits = pars['sigmaunits']

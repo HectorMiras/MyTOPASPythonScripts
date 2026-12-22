@@ -56,18 +56,8 @@ So **a cell's fate is settled by the damage present at the single instant when i
 
 Verified by instrumentation, not by reading. Still open:
 
-- `GetRepairMechanism` (`processes.py`, used only by `foci_cycle`): in the S/G2 branch the MMEJ
-  fallback computes its probability and then **falls through without returning MMEJ** -- the
-  `if np.random.random() < p: return MMEJ` line that the G0/G1 branch has is missing, so when HR and
-  NHEJ both fail their draws the function returns 0 and no focus forms. Also `if stage == 'M'`
-  compares the integer stage against the string `'M'`, so that branch never fires (harmless: the
-  function falls through to `return 0` anyway). Left alone: fixing the first changes which repair
-  pathway is chosen, which is physics, not a defect in bookkeeping.
-- **The foci models are not production-ready.** The dedup defect below is fixed in all three repair
-  models, but a 4-cell smoke test gives SF 0.0000 for `foci_nocycle` and 1.0000 for `foci_cycle`
-  against 0.7500 for `standard`. Four cells prove nothing statistically, but those extremes plus the
-  `GetRepairMechanism` defect mean nobody should use the foci models for production without
-  investigating further. `standard` remains the only validated choice here.
+- The foci models were **completely non-functional** until 2026-12-22 and are now merely untested;
+  see "The state of the three DSB repair models" below.
 - Fixed in all three DSB repair models (2026-12-22): the dedup loop let one break end land in two
   accepted pairs, because it cleared the matched partner's row but not its column, and never checked
   whether the first end was itself already taken. `RepairStandard` was fixed earlier; the same patch
@@ -152,6 +142,45 @@ arithmetic mean over the points in the window would misweight them.
 
 The thresholds are tested in the order necrosis, apoptosis, arrest, so arrest must stay below
 apoptosis or its branch is unreachable. `experiment_config.py` rejects a non-monotone set on load.
+
+## The state of the three DSB repair models
+
+`standard` is the only one any result here rests on. The other two had never worked, and four
+separate defects had to be fixed before they produced anything plausible. They are now **untested,
+not validated**: one 80-cell run each is all the evidence there is.
+
+| model | SF (80 cells) | divisions/cell | deaths |
+|---|---|---|---|
+| `standard` | 0.5625 | 1.90 | 35 MC |
+| `foci_nocycle` | 0.6875 | 2.36 | 25 MC |
+| `foci_cycle` | 0.7750 | 2.81 | 9 MC + 9 apoptosis |
+
+What was wrong, all in `processes.py` unless said otherwise:
+
+1. **Dedup** (all three): one break end could land in two accepted pairs, because the loop cleared
+   the matched partner's row but not its column, and never checked whether the first end was already
+   taken. 2000 random matrices: 2139 doubly-used ends before, 0 after. The synthetic matrices are
+   far denser than real geometry, so their 18% of spurious pairs is not a prediction; in
+   `RepairStandard` with real damage it was 1.1% of pairs but 12.9% of misrejoins.
+2. **`RepairThroughFoci` could never repair anything.** `RepairFoci` starts at `'Notformed'`, and
+   this method promotes it to `'Ongoing'` neither at creation nor in the repair loop, unlike
+   `RepairThroughCycle`, which does both. The repair test requires `'Ongoing'`, so no focus ever
+   repaired: break ends were locked into foci (`IsFixed`), the DSB count never fell, and every cell
+   died of necrosis. Measured before the fix: **SF 0.0000, all 158 foci of a cell at `'Notformed'`**
+   though every one had its formation time inside the step. Fixed by copying the sibling's promotion.
+3. **`foci_nocycle` had `sigmaDistance = 0.`** (`models.py`), not a width but an unset default.
+   `GetFociFormationProbability` computes `exp(-d^2/(2*sigma^2))`, and numpy does not raise on the
+   division, so every formation probability was silently 0 (nan at d=0). Set to 0.25 um, which is
+   what the other two models use.
+4. **`GetRepairMechanism`** (`foci_cycle` only): the MMEJ fallback in the S/G2 branch computed its
+   probability and fell through without returning MMEJ, so when HR and NHEJ both failed their draws
+   no mechanism was chosen. Fixed by adding the `return` the G0/G1 branch already had. Also
+   `if stage == 'M'` compared the integer stage against the string `'M'`; now compares against `M`.
+
+`standard` is untouched by all of this and verified unchanged (SF 0.5625 and 1.90 divisions before
+and after). Remaining oddity, not fixed: `RepairThroughFoci` sets `repairPathway = 'NHEJ'` as a
+string where `RepairThroughCycle` uses the integer constant. Inert, because `foci_nocycle` never
+branches on the pathway.
 
 ## What counts as a colony
 
