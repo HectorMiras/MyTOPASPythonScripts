@@ -7,7 +7,7 @@ from chemistry_output_manager import read_irtgvalue_phase_space, read_numberofmo
 from display_cell_sim_results import get_output_dirs
 from phsp_manager import count_phsp_particles
 from topas_csv_files_manager import process_csv_file, process_original_hists
-from dnadamage_sdd_manager import process_multirun_dnadamage
+from dnadamage_sdd_manager import process_multirun_dnadamage, select_run_dirs
 
 def save_multirun_results(Cell_results=None, df_doses=None, df_gvalues=None, df_molecules=None, filebase=None):
     """Save multirun results as a formatted table in CSV format.
@@ -95,7 +95,7 @@ def save_multirun_results(Cell_results=None, df_doses=None, df_gvalues=None, df_
     
     return formatted_df
 
-def multirun_processing(maxruns, filebase, save_json=False):
+def multirun_processing(maxruns, filebase, save_json=False, random_sampling=True, seed=None):
     """Process multiple TOPAS simulation runs and aggregate results.
     
     Args:
@@ -106,8 +106,18 @@ def multirun_processing(maxruns, filebase, save_json=False):
     Returns:
         dict: Dictionary containing aggregated results from all runs
     """
-    # Generate run directories
-    runs_filebases = [os.path.join(filebase, f'run{i+1}/') for i in range(maxruns)]
+    # Pick the runs ONCE and use the same selection for everything below, so that the dose and
+    # the DNA damage in the resulting table refer to the same runs. They did not before: the dose
+    # took run1..run{maxruns} in order while process_multirun_dnadamage sampled at random on its
+    # own, so with maxruns below the number of runs available the two columns described different
+    # subsets. select_run_dirs also keeps only runs that really hold damage data, where the old
+    # list assumed run1..runN existed.
+    selected_run_dirs = select_run_dirs(filebase, maxruns=maxruns,
+                                        random_sampling=random_sampling, seed=seed)
+    if not selected_run_dirs:
+        print(f"No run directories with damage data found in {filebase}")
+        return None
+    runs_filebases = [os.path.join(filebase, d) + '/' for d in selected_run_dirs]
     
     # Species of interest for G-Values
     species_of_interest = ['OH^-1', 'H2O2^0', 'e_aq^-1', 'H^0', 'H3O^1','OH^0', 'H_2^0']
@@ -117,11 +127,12 @@ def multirun_processing(maxruns, filebase, save_json=False):
         'DoseToCell_ph1': 'DoseToCell_I125Beam.csv',
         'DoseToNucl_ph2': 'DoseNucleus_Total.csv',
         'DoseToNucl_ph3': 'DoseNucleus_Ph3.csv',
+       # 'DoseToNucl_ph3': 'nucleus_dose_Ph3.csv',
         'Ecell': 'EnergyToCell.csv',
-        'NP_el': 'PhaseSpace_NP'
+        'NP_el': 'PhaseSpace_NP',
        # 'GValues': 'IRTGValue',
       #  'NumberOfMolecules': 'NumberOfMoleculesAtTime',
-      #  'DNADamage': 'DNADamage'
+        'DNADamage': 'DNADamage'
     }
     
     # Initialize results structure
@@ -145,7 +156,7 @@ def multirun_processing(maxruns, filebase, save_json=False):
     
     # Process all runs
     for run_idx, run_base in enumerate(runs_filebases):
-        print(f"Processing run {run_idx+1}/{maxruns}...", end='\r')
+        print(f"Processing run {run_idx+1}/{len(runs_filebases)} ({selected_run_dirs[run_idx]})...", end='\r')
         
         # Process each result type
         for result_key, file_name in Cell_results_files.items():
@@ -301,7 +312,8 @@ def multirun_processing(maxruns, filebase, save_json=False):
             df_list.append(df_molecules)
     
     # Process DNA damage results
-    Cell_results['DNADamage'] = process_multirun_dnadamage(filebase, maxruns, dose=-1)
+    Cell_results['DNADamage'] = process_multirun_dnadamage(filebase, dose=-1,
+                                                           run_dirs=selected_run_dirs)
     
 
     # Save results to table

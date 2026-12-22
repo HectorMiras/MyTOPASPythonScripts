@@ -41,7 +41,43 @@ def get_numbered_dirs(path):
     numbered_dirs.sort(key=lambda x: x[0])
     return [d[1] for d in numbered_dirs]  # Return only directory names
 
-def process_multirun_dnadamage(damagepath='', maxruns=0, dose=-1, random_sampling=True):
+def select_run_dirs(damagepath='', maxruns=0, random_sampling=True, seed=None):
+    """Pick the run directories to process, so that several analyses can share one selection.
+
+    Returns the directory NAMES (not paths), keeping only those that hold both DNADamage_sdd.txt
+    and DNADamage.phsp with a non-empty SDD file, then sampling and truncating to maxruns.
+
+    Pass the result to process_multirun_dnadamage(run_dirs=...) and use it to build the run paths
+    for any other per-run quantity, so damage and dose refer to the SAME runs. With each caller
+    sampling on its own, a damage figure and a dose figure in the same table come from different
+    subsets whenever maxruns is below the number of runs available.
+
+    seed makes the selection reproducible; None keeps the previous behaviour.
+    """
+    listOfAvailableDirs = []
+    for dir_name in get_numbered_dirs(damagepath):
+        newpath = os.path.join(damagepath, dir_name)
+        files = os.listdir(newpath)
+        if 'DNADamage_sdd.txt' in files and 'DNADamage.phsp' in files:
+            if os.path.getsize(os.path.join(newpath, 'DNADamage_sdd.txt')) > 0:
+                listOfAvailableDirs.append(dir_name)
+
+    if len(listOfAvailableDirs) == 0:
+        return []
+
+    if random_sampling:
+        rng = random.Random(seed) if seed is not None else random
+        neworder = rng.sample(listOfAvailableDirs, len(listOfAvailableDirs))
+    else:
+        neworder = listOfAvailableDirs.copy()
+
+    if maxruns > 0 and maxruns < len(neworder):
+        neworder = neworder[:maxruns]
+    return neworder
+
+
+def process_multirun_dnadamage(damagepath='', maxruns=0, dose=-1, random_sampling=True,
+                               run_dirs=None, seed=None):
     """
     Process multi-run DNA damage simulations from SDD files
     
@@ -50,6 +86,10 @@ def process_multirun_dnadamage(damagepath='', maxruns=0, dose=-1, random_samplin
         maxruns: Maximum number of runs to process (default=100, use -1 for all available)
         dose: Target dose to stop at (-1 for all available data)
         random_sampling: Whether to sample runs randomly (default=True)
+        run_dirs: Directory names to process, as select_run_dirs returns them. Given, they are used
+                  exactly as they are and maxruns, random_sampling and seed are ignored. This is how
+                  a caller makes the damage refer to the same runs as its other per-run quantities.
+        seed: Seed for the sampling, for a reproducible selection. Ignored when run_dirs is given.
         
     Returns:
         Dictionary containing aggregated damage statistics
@@ -60,34 +100,21 @@ def process_multirun_dnadamage(damagepath='', maxruns=0, dose=-1, random_samplin
     # Initialize damage object
     damage = DamageToDNA()
     
-    # Read SDD files - get directories that contain both dose and SDD files
-    listOfAvailableDirs = []
-    for dir_name in get_numbered_dirs(damagepath):
-        newpath = os.path.join(damagepath, dir_name)
-        files = os.listdir(newpath)
-        if 'DNADamage_sdd.txt' in files and 'DNADamage.phsp' in files:
-            if os.path.getsize(os.path.join(newpath, 'DNADamage_sdd.txt')) > 0:  # only those with actual data
-                listOfAvailableDirs.append(dir_name)
-    
-    # Process up to maxruns directories
-    if len(listOfAvailableDirs) == 0:
+    # Which directories to process: the caller's selection, or make one here as before.
+    if run_dirs is not None:
+        neworder = list(run_dirs)
+        print(f"Processing {len(neworder)} directories given by the caller.")
+    else:
+        neworder = select_run_dirs(damagepath, maxruns=maxruns,
+                                   random_sampling=random_sampling, seed=seed)
+        if maxruns > 0 and len(neworder) == maxruns:
+            print(f"Processing {maxruns} directories (limited by maxruns).")
+        else:
+            print(f"Processing all {len(neworder)} available directories.")
+
+    if len(neworder) == 0:
         print("No valid directories found.")
         return None
-    
-    # Determine which directories to process
-    if random_sampling:
-        # Randomize order of directories
-        neworder = random.sample(listOfAvailableDirs, len(listOfAvailableDirs))
-    else:
-        # Keep original order
-        neworder = listOfAvailableDirs.copy()
-    
-    # Limit number of runs based on maxruns parameter
-    if maxruns > 0 and maxruns < len(neworder):
-        neworder = neworder[:maxruns]
-        print(f"Processing {maxruns} directories (limited by maxruns).")
-    else:
-        print(f"Processing all {len(neworder)} available directories.")
         
     # Process each directory
     print(f"Number of directories with damage data to process: {len(neworder)}")
