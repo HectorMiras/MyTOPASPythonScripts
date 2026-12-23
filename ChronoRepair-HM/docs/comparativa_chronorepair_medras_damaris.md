@@ -607,51 +607,143 @@ instante) y DaMaRiS no sufre el 6.
 
 ## Qué podríamos tomar prestado
 
-Propuestas, no implementación. Ordenadas por la razón entre lo que arreglan y lo que cuestan. Todas
-deben respetar la regla del repositorio: **no estrechar la generalidad del paquete**, es decir,
-entrar como opciones con valor por defecto que reproduzca el comportamiento actual bit a bit.
+Propuestas, no implementación. Todas deben respetar la regla del repositorio: **no estrechar la
+generalidad del paquete**, es decir, entrar como opciones con valor por defecto que reproduzca el
+comportamiento actual bit a bit.
 
-### P1 — Contar las malas reuniones intercromosómicas (coste: muy bajo; valor: alto)
+**El orden no es por relación valor/coste, es por dependencia.** Una versión anterior de esta
+sección las ordenó por lo que arreglan frente a lo que cuestan, y eso dejaba el emparejamiento
+proporcional en tercer lugar, después del fallo de unión aislada. Es un error: los números que P3 y
+P4 importan de MEDRAS están calibrados *dentro de su cinética*, de modo que meterlos en una máquina
+con otro emparejamiento es meterlos donde no valen. El emparejamiento (ahora **P2**) es
+prerrequisito, no pulido. Y **P0** es la prueba que decide si vale la pena llegar a P4.
 
-`running.py:462-470` ya tiene los dos `BeTrack` en la mano y cada uno lleva su `ChromosomeID`.
-Añadir un contador de malas reuniones con `ChromosomeID` distinto es puramente aditivo y no cambia
-ninguna física. Lo que compra: por fin se podría comprobar la cadena que `modelo_destino_celular.md`
-§5.5 dejó pendiente —si en torno a un tercio de las malas reuniones son intercromosómicas, entonces
-`q = 0,078` sobre todas equivale a `q ≈ 0,5` sobre los intercambios asimétricos, que es el único
-valor de `q` con respaldo publicado. Hoy esa cadena es indemostrable por falta de un contador.
+### P0 — Contar las malas reuniones intercromosómicas, y usarlo como prueba de paso (coste: muy bajo; valor: decide el resto)
 
-### P2 — Fallo de unión de roturas aisladas, al modo de MEDRAS (coste: bajo; valor: muy alto)
+`running.py:462-470` ya tiene los dos `BeTrack` en la mano y cada uno lleva su `ChromosomeID`
+(asignado en `running.py:247`). Añadir un contador de malas reuniones con cromosoma distinto es
+puramente aditivo y no cambia ninguna física.
+
+Compra dos cosas, y la segunda es la importante:
+
+1. Cierra la cadena que `modelo_destino_celular.md` §5.5 dejó pendiente: si en torno a un tercio de
+   las malas reuniones son intercromosómicas, entonces `q = 0,078` sobre todas equivale a `q ≈ 0,5`
+   sobre los intercambios asimétricos, que es el único valor con respaldo publicado. Hoy esa cadena
+   es indemostrable por falta de un contador.
+2. **Es el go/no-go de P4.** Con el recuento en la mano se puede comparar nuestro rendimiento de
+   intercambios intercromosómicos con los rendimientos citogenéticos publicados (dicéntricos por
+   célula y por Gy, de las cantidades más medidas de toda la radiobiología). Si nuestro rendimiento
+   está un factor 3 o 4 por encima —y con una mediana de 8 malas reuniones por célula a 3,55 Gy en
+   `standard` no sería sorprendente—, entonces P4 sólo podría reproducir SF = 0,56 **equivocándose
+   también en el recuento de aberraciones**, y se habría pagado el cambio más caro de la lista para
+   nada. P0 cuesta una tarde y decide si P4 tiene sentido.
+
+Aviso de honestidad: el lado del modelo está por medir y el lado de la literatura está por buscar.
+Los rendimientos publicados de dicéntricos **no se han consultado para este documento**.
+
+### P1 — Renombrar o implementar de verdad el modo `'subdiffusion'` (coste: bajo; valor: higiénico)
+
+Hoy el nombre promete un modelo que no está (`processes.py:196-209`). O se implementa el CTRW
+—tiempos de espera exponenciales y saltos gaussianos, que es literalmente lo que hace DaMaRiS y lo
+que su artículo de 2018 describe en dos frases—, o el modo se documenta como «difusión libre con
+extremos fijados». Lo primero son unas pocas decenas de líneas; lo segundo, una línea de comentario.
+Lo que no debe quedar es la promesa incumplida. Va aquí arriba porque es barato y porque el resto de
+la lista habla de σ y de proximidad, y conviene que la movilidad diga lo que es antes de tocar nada
+de eso.
+
+### P2 — Emparejamiento proporcional en vez de codicioso (coste: medio; valor: prerrequisito)
+
+Sustituir la heurística de «la pareja libre más probable» por el muestreo proporcional al kernel de
+`pickRepair` (`misrepaircalculator.py:90-97`). Son unas quince líneas en `RepairStandard` y elimina
+el sesgo sistemático a favor de la unión correcta.
+
+Coste: **obliga a recalibrar `q`** y no es bit-idéntico, así que exige bandera de modo. Valor: hace
+que σ signifique lo que dice significar — y, sobre todo, **es la condición para que los números de
+P3 y P4 sean transferibles**. Sin esto, importar el 1,46 % de MEDRAS es meter una constante ajustada
+en un emparejamiento distinto del que la produjo.
+
+### P3 — Fallo de unión de roturas aisladas, al modo de MEDRAS (coste: bajo; valor: muy alto)
 
 Un solo parámetro nuevo, con valor por defecto 0 (comportamiento actual exacto): cuando una unión es
 *correcta* (mismo `DSBid`), con probabilidad `p_fail` se reclasifica como mala reunión. MEDRAS usa
 1 − 0,98537 ≈ 1,46 % (`misrepaircalculator.py:54`), con 13,48 % de esos eventos intercromosómicos.
-Es el cambio de mayor relación valor/coste de toda la lista, por tres razones: (i) añade la única
-ruta de letalidad que no depende de que dos DSB coincidan en el espacio, que es la que importa a
-0,15 Gy/h; (ii) rompe la degeneración de `q` —con dos mecanismos de mala reunión, uno proporcional a
-la densidad local y otro proporcional al número total de roturas, el SF deja de depender de un solo
-número; (iii) su valor **no habría que ajustarlo**, viene calibrado de MEDRAS contra rendimientos de
-aberraciones. Riesgo: ese 1,46 % está calibrado dentro de la cinética de MEDRAS, no de la nuestra, de
-modo que importarlo literalmente es una aproximación y habría que decirlo en el informe.
+Tres razones: (i) añade la única ruta de letalidad que no depende de que dos DSB coincidan en el
+espacio, que es la que importa a 0,15 Gy/h; (ii) rompe la degeneración de `q`, porque con dos
+mecanismos de mala reunión —uno proporcional a la densidad local y otro al número total de roturas—
+el SF deja de depender de un solo número; (iii) su valor **no habría que ajustarlo**, viene calibrado
+de MEDRAS contra rendimientos de aberraciones. Riesgo, ya dicho: ese 1,46 % está calibrado dentro de
+la cinética de MEDRAS, de ahí que P2 vaya antes.
 
-### P3 — Emparejamiento proporcional en vez de codicioso (coste: medio; valor: medio-alto)
-
-Sustituir la heurística de «la pareja libre más probable» por el muestreo proporcional al kernel de
-`pickRepair` (`misrepaircalculator.py:90-97`). Es unas quince líneas en `RepairStandard` y elimina
-el sesgo sistemático a favor de la unión correcta. Coste real: **obliga a recalibrar `q`**, y no es
-bit-idéntico, así que exige bandera de modo. Valor: hace que σ signifique lo que dice significar.
-
-### P4 — Tomar prestado `analyzeAberrations` entero (coste: medio-alto; valor: alto)
+### P4 — Tomar prestado `analyzeAberrations` entero (coste: medio-alto; valor: el mayor)
 
 `Medras-MC` es BSD simplificada y Python puro, y `analyzeAberrations.py` es autocontenido: recibe una
 lista de uniones con (cromosoma, posición genética, lado del centrómero) y devuelve dicéntricos,
-anillos, fragmentos acéntricos y viabilidad. Lo que falta de nuestro lado es la **posición genética**:
-`BeTrack` lleva `BasePairID` pero no la longitud del cromosoma ni el lado del centrómero. Habría que
-(a) leer los tamaños de cromosoma de la cabecera SDD, que nuestro parser hoy no conserva, y (b) pasar
-`BasePairID` a fracción del cromosoma. Con eso, el criterio de letalidad pasaría de «q por mala
-reunión» a «¿hay un multicéntrico?», es decir **de un parámetro ajustado a cero parámetros
-ajustados**, liberando el único dato experimental para validar en vez de para calibrar. Es el cambio
-de mayor valor científico de la lista, y el de mayor coste. Sugerencia: como **modo alternativo** de
-catástrofe mitótica (`mitoticCatastropheMode = 'aberrations'`), no como sustitución.
+anillos, fragmentos acéntricos y viabilidad. El criterio de letalidad pasaría de «`q` por mala
+reunión» a «¿hay un multicéntrico, un anillo o un fragmento excedente?»
+(`analyzeAberrations.py:361-365`), es decir **de un parámetro ajustado a cero parámetros ajustados**.
+Sugerencia: como **modo alternativo** de catástrofe mitótica
+(`mitoticCatastropheMode = 'aberrations'`), nunca como sustitución.
+
+**Nuestros ficheros SDD ya traen todo lo que hace falta** [código, verificado el 2026-12-24 sobre
+`.../med0-cell0/cell63/run49/DNADamage_sdd.txt`]. La cabecera lleva
+`Chromosome sizes, 46, <46 tamaños en Mbp>`, que es exactamente el `header['Chromosomes']` que MEDRAS
+espera; `Data entries` declara presentes los campos 1 a 7, de modo que cada fila trae el ID de
+cromosoma de cuatro enteros —con números de cromosoma **reales y variados**, comprobado: 1, 2, 3, 5,
+6, 7, 9, 12, 13, 16, 17, 18, 20, 22, 30, 35, 38, 39, 42…— y la posición cromosómica **ya como
+fracción** (p. ej. `0,744749939879`). No haría falta volver a correr TOPAS. Lo que falta es del lado
+nuestro: el parser no conserva los tamaños de cromosoma de la cabecera y `BeTrack` lleva
+`BasePairID` pero no la fracción ni el lado del centrómero.
+
+### Qué pasaría entonces con `q`, y cómo se calibraría el modelo
+
+La pregunta obvia si se implementa todo lo anterior. Respuesta corta: **`q` no desaparece, se
+traslada aguas arriba** — y eso es precisamente lo que la hace valiosa.
+
+Sólo P4 la elimina como parámetro *de letalidad*. El **rendimiento** de malas reuniones sigue
+teniendo parámetros, de modo que el grado de libertad migra a **σ** y, con P3, a `p_fail`. Y ahí está
+el punto: *derivado del código de ambos*, MEDRAS usa σ = 0,04187 × media geométrica del volumen de
+scoring declarado en la cabecera SDD (`medrasrepair.py:46`, `medrasparser.py:160`,
+`sddparser.py:66-69`), lo que con nuestro volumen de scoring (esfera 4,65 µm, verificado en la
+cabecera) da **σ = 0,195 µm**, frente a los **0,25 µm** de nuestro `standard` (`models.py:180`). Un
+28 % de diferencia entre dos modelos que nunca se han hablado, haciendo el mismo trabajo. Cambiar `q`
+por σ es cambiar un parámetro sólo nuestro, atado a un punto, por uno compartido con un modelo
+ajustado contra ~200 medidas y restringido además por datos de separación entre DSB.
+
+**El premio es que el dato deja de ser ajuste.** Con σ tomada del escalado de MEDRAS y `p_fail`
+importada verbatim, la cadena de letalidad se queda sin un solo parámetro ajustado por nosotros, y
+SF = 0,56 pasa de reproducirse por construcción a ser **una predicción de un número**. Sería la
+primera vez que ese dato es evidencia. El protocolo de «calibración», entonces, consiste en no
+calibrar:
+
+1. No ajustar nada contra el SF.
+2. σ: el escalado de MEDRAS (0,195 µm) y el valor actual (0,25 µm) como análisis de sensibilidad, no
+   como ajuste; se reportan los dos.
+3. `p_fail`, `interChromRate` y `largeDelRate`: importados verbatim y citados.
+4. Correr y **reportar la desviación** respecto de 0,56. Si cae a pocas σ, hay evidencia por primera
+   vez. Si no cae, se ha aprendido algo estructural, y la respuesta correcta **no** es reintroducir
+   una perilla.
+
+Tres salvedades que hay que escribir al lado del resultado, no en una nota al pie:
+
+- **Calibración prestada no es calibración cero.** El 1,46 % y el 13,48 % se optimizaron dentro del
+  emparejamiento proporcional en tiempo continuo de MEDRAS, con sus tasas y su σ. De ahí el orden
+  P2 → P3 → P4.
+- **El centrómero.** `centricCount(..., pos=0.5)` (`analyzeAberrations.py:87`) lo sitúa en la mitad
+  de cada cromosoma. Contar dicéntricos depende de eso. Es un parámetro débil, pero no es ninguno.
+- **Los ~13 grados de libertad del ciclo siguen ahí**: duplicación, fracciones de estadio, los seis
+  umbrales de DSB, las ventanas de integración. El modelo no se vuelve libre de parámetros; se vuelve
+  libre de parámetros **de letalidad**.
+
+Y el beneficio real no es ahorrar una perilla, es **ganar observables**: dicéntricos por célula y por
+Gy, fracción intercromosómica de las malas reuniones, razón dicéntricos/aberraciones totales. El
+modelo pasaría de un dato a varios endpoints independientes y abundantemente publicados. Eso, y no el
+recuento de parámetros, es lo que rompe la degeneración descrita en el eje 9.
+
+**`q` se queda de todos modos**, como modo por defecto. MEDRAS aborta si el SDD no trae IDs de
+cromosoma (`medrasrepair.py`, «No chromosome IDs found in data file, aborting!»), y el paquete tiene
+que seguir admitiendo experimentos distintos del nuestro: `per_misrejoin` intacto por defecto y
+`'aberrations'` opcional. La regla de no estrechar la generalidad lo impone, y aquí coincide con lo
+prudente.
 
 ### P5 — Separar la unión física del aclarado del foco (coste: bajo; valor: bajo para nosotros)
 
@@ -660,14 +752,6 @@ MEDRAS añade al tiempo de unión un tiempo de aclarado con tres tasas según la
 `foci_cycle` ya tiene `mu_resolve`, así que para nosotros se trataría de **sacar la curva de focos
 resueltos** además de la de DSB. Valor bajo para el endpoint clonogénico, alto si alguna vez hubiera
 datos de focos de esta línea con los que validar.
-
-### P6 — Renombrar o implementar de verdad el modo `'subdiffusion'` (coste: bajo; valor: higiénico)
-
-Hoy el nombre promete un modelo que no está. O se implementa el CTRW (tiempos de espera exponenciales
-y saltos gaussianos, que es literalmente lo que hace DaMaRiS y lo que su artículo de 2018 describe en
-dos frases), o el modo se documenta como «difusión libre con extremos fijados». Lo primero son unas
-pocas decenas de líneas; lo segundo, una línea de comentario. Lo que no debe quedar es la promesa
-incumplida.
 
 ### Lo que NO conviene tomar prestado
 
@@ -707,6 +791,15 @@ Lo que **no** he comprobado, y por tanto no debe leerse como verificado:
   supuesta— está en su resumen.
 - **De MEDRAS 2017 sólo he leído el resumen** (los R² y el número de experimentos). De MEDRAS 2016 he
   leído el texto completo.
+- **No he consultado los rendimientos publicados de dicéntricos.** La prueba go/no-go de P0 los
+  necesita en los dos lados y hoy no tengo ninguno: ni el del modelo (falta el contador) ni el de la
+  literatura (falta la búsqueda). La frase sobre un posible factor 3 o 4 de exceso es una conjetura
+  a partir de nuestra mediana de 8 malas reuniones por célula, **no una comparación hecha**.
+- **La σ de MEDRAS equivalente a nuestro núcleo (0,195 µm) es aritmética mía**, no un valor que
+  MEDRAS publique: sale de aplicar su escalado (`medrasrepair.py:46` × media geométrica del volumen
+  de scoring, `medrasparser.py:160` con el troceado de `sddparser.py:66-69`) a la esfera de 4,65 µm
+  declarada en la cabecera de nuestros SDD. Lo mismo vale para el desplazamiento de 0,24 µm del
+  eje 4: es √(D·T) con las constantes del código, no una medida de una corrida.
 - **No he comprobado los valores numéricos de los artículos contra las tablas originales**: las cifras
   de φ y ψ del modelo de muerte de MEDRAS 2016 están en su Tabla 1, que no he extraído; por eso cito
   las *formas funcionales* y no los valores.
