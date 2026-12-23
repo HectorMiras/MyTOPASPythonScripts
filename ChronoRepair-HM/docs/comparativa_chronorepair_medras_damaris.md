@@ -630,16 +630,100 @@ Compra dos cosas, y la segunda es la importante:
    las malas reuniones son intercromosómicas, entonces `q = 0,078` sobre todas equivale a `q ≈ 0,5`
    sobre los intercambios asimétricos, que es el único valor con respaldo publicado. Hoy esa cadena
    es indemostrable por falta de un contador.
-2. **Es el go/no-go de P4.** Con el recuento en la mano se puede comparar nuestro rendimiento de
-   intercambios intercromosómicos con los rendimientos citogenéticos publicados (dicéntricos por
-   célula y por Gy, de las cantidades más medidas de toda la radiobiología). Si nuestro rendimiento
-   está un factor 3 o 4 por encima —y con una mediana de 8 malas reuniones por célula a 3,55 Gy en
-   `standard` no sería sorprendente—, entonces P4 sólo podría reproducir SF = 0,56 **equivocándose
-   también en el recuento de aberraciones**, y se habría pagado el cambio más caro de la lista para
-   nada. P0 cuesta una tarde y decide si P4 tiene sentido.
+2. **Es el go/no-go de P4**, y ahora con un objetivo numérico (abajo).
 
-Aviso de honestidad: el lado del modelo está por medir y el lado de la literatura está por buscar.
-Los rendimientos publicados de dicéntricos **no se han consultado para este documento**.
+#### El objetivo de la literatura, y lo que exige de nuestro modelo
+
+Buscado el 2026-12-24. La cantidad comparable es el rendimiento de **dicéntricos más anillos
+céntricos por célula**, que es lo que la dosimetría biológica lleva sesenta años midiendo.
+
+*Agudo.* El ajuste lineal-cuadrático `Y = C + αD + βD²` es el estándar de la OIEA, y para γ de Co-60
+Vinnikov y Maznyk dan α = 0,098–0,129 célula⁻¹Gy⁻¹ y β = 0,039–0,034 célula⁻¹Gy⁻² según el método de
+ajuste [artículo, [10.1093/rpd/ncs200](https://doi.org/10.1093/rpd/ncs200)]. Una recopilación
+posterior de **108 fuentes** confirma que el modelo LQ vale hasta ~5 Gy, con saturación por encima y
+meseta a partir de ~22 Gy, y que los coeficientes de su función «básica» quedan «muy cerca de muchas
+curvas publicadas» [artículo,
+[10.1080/09553002.2024.2338511](https://doi.org/10.1080/09553002.2024.2338511)]. Nuestros 3,55 Gy
+caen de lleno en la zona donde el LQ es válido. *Aritmética mía* con esos coeficientes:
+**0,84–0,89 dicéntricos+anillos por célula** en exposición aguda.
+
+*Protraído, que es nuestro caso.* El término cuadrático exige dos trazas y se desploma al repartir la
+dosis. Dos acotaciones independientes:
+
+- **Límite inferior**, el principio dosimétrico: a tasa de dosis muy baja la curva se vuelve lineal y
+  queda el término α solo. La OIEA lo recoge explícitamente para dosimetría de exposiciones
+  protraídas, donde «el término lineal α de la curva dosis-respuesta es de importancia crucial»
+  [artículo, material docente de la OIEA sobre biodosimetría, BIODOSE-21, que remite a
+  *Cytogenetic Dosimetry*, EPR-Biodosimetry, OIEA 2011]. Eso da **0,35–0,46 por célula**.
+- **Estimación con la protracción real.** Liniecki et al. irradiaron linfocitos humanos de forma
+  aguda y crónica **a lo largo de 24 h** —exactamente nuestra ventana— y midieron que el rendimiento
+  de dicéntricos cae de acuerdo con el modelo LQ, con un tiempo de reunión de los extremos de ~3 h en
+  linfocitos no estimulados y ~10 h tras estimulación con PHA [artículo,
+  [10.1016/0027-5107(77)90012-4](https://doi.org/10.1016/0027-5107(77)90012-4)]. *Aritmética mía*,
+  aplicando el factor de Lea-Catcheside `G = (2/x²)(x − 1 + e^{−x})` con `x = T/τ`: G = 0,22 para
+  τ = 3 h y G = 0,52 para τ = 10 h, de donde **0,46–0,68 por célula**.
+
+Que la protracción reduce el rendimiento *de hecho* y no sólo en el modelo está medido de forma
+independiente: comparando 1,10 Gy/min con 0,08 cGy/min en fibroblastos humanos por mFISH, «el
+rendimiento de aberraciones simples se redujo enormemente por la exposición protraída» [artículo,
+[10.1667/rr3245](https://doi.org/10.1667/rr3245)]. Nuestra tasa media, 0,148 Gy/h, está a sólo un
+factor 3 de la crónica de ese estudio (0,048 Gy/h) y a un factor 450 de su aguda.
+
+**Objetivo, pues: ~0,35–0,7 dicéntricos+anillos por célula a 3,55 Gy en 24 h.**
+
+Y esto es lo que exige de nuestro modelo. La conversión desde nuestro recuento tiene dos pasos, y
+conviene hacerlos explícitos porque ninguno es libre:
+
+1. **Dos uniones por intercambio.** Un dicéntrico nace de dos cromosomas rotos que intercambian
+   brazos: una unión forma el dicéntrico y la otra el fragmento acéntrico. Son **dos** malas
+   reuniones por intercambio completo.
+2. **Sólo los intercambios intercromosómicos cuentan, y de ellos la mitad son asimétricos.** La razón
+   translocaciones simples / dicéntricos simples resultó «próxima a la unidad» en exposición aguda
+   medida con mFISH de 24 colores [artículo, [10.1667/rr3245](https://doi.org/10.1667/rr3245)] — es
+   el respaldo publicado del 1:1 que `modelo_destino_celular.md` §5.5 atribuía a Nakano 1990, ahora
+   con una medida que distingue intercambios genuinamente simples de los pseudosimples.
+
+Con la mediana *medida* de 8 malas reuniones por célula de `standard`, y llamando `f` a la fracción
+intercromosómica que P0 mediría:
+
+| `f` | dicéntricos/célula = (8/2)·f·0,5 | frente al objetivo 0,35–0,7 |
+|---|---|---|
+| 0,15 | 0,30 | algo por debajo |
+| **0,25** | **0,50** | **dentro** |
+| 0,33 | 0,66 | dentro, en el borde alto |
+| 0,50 | 1,00 | factor 1,4–2,9 de exceso |
+| 0,60 | 1,20 | factor 1,7–3,4 de exceso |
+
+**Esto corrige la conjetura de la versión anterior de este documento**, que apuntaba a un exceso de
+factor 3 o 4. Con los números delante, el modelo cae dentro del rango publicado si `f` está entre
+~0,18 y ~0,34 — y la hipótesis de §5.5, «en torno a un tercio», está justo en el borde superior de
+esa ventana. Es decir: **P0 deja de ser un cribado grueso y pasa a ser una prueba afilada**, con un
+criterio de paso escrito de antemano, que es como hay que escribirlo.
+
+Tres salvedades sobre el objetivo, que no lo invalidan pero sí lo ensanchan:
+
+- Los coeficientes son de **linfocitos humanos periféricos**, cariotipo normal de 46 cromosomas.
+  MDA-MB-231 es aneuploide e hipotriploide, y el número y tamaño de los cromosomas entra
+  directamente en la probabilidad de que dos roturas caigan en cromosomas distintos. Nuestros SDD,
+  además, declaran 46 cromosomas. La comparación es de orden de magnitud entre tipos celulares
+  distintos, no una igualdad.
+- Los dicéntricos se puntúan en la **primera mitosis tras la exposición**, mientras que nuestras 8
+  malas reuniones son el acumulado hasta el instante decisivo, que cae hacia las 118 h de mediana.
+  No son la misma ventana temporal.
+- La contabilidad de «cuántas uniones hacen un dicéntrico» la hace bien `analyzeAberrations`, que
+  reconstruye el cariotipo; mi factor 2 es la aproximación de libro. **Ese es, de paso, un argumento
+  a favor de P4 frente a una conversión a mano.**
+
+Lo más cercano que existe a citogenética de I-125 es Schmitz et al., que marcaron linfocitos humanos
+con ¹²⁵I-UdR durante 18 h y puntuaron **aberraciones de cromátida**, no dicéntricos [artículo,
+[10.1016/j.mrgentox.2015.08.007](https://doi.org/10.1016/j.mrgentox.2015.08.007)]. No sirve de
+objetivo por tres razones: el yodo está incorporado **en el ADN** y no fuera del núcleo como nuestras
+nanopartículas, el punto final es otro, y **el artículo tiene una corrección publicada**
+(Mutat Res Genet Toxicol Environ Mutagen 2016;800-801:46,
+[10.1016/j.mrgentox.2016.03.003](https://doi.org/10.1016/j.mrgentox.2016.03.003)) que no he leído,
+con lo que sus cifras —~0,26 DSB por desintegración, ~0,2 aberraciones de cromátida por
+desintegración— quedan aquí como **[no verificado]**. Se cita porque es el vecino más próximo, no
+porque se pueda usar.
 
 ### P1 — Renombrar o implementar de verdad el modo `'subdiffusion'` (coste: bajo; valor: higiénico)
 
@@ -791,10 +875,17 @@ Lo que **no** he comprobado, y por tanto no debe leerse como verificado:
   supuesta— está en su resumen.
 - **De MEDRAS 2017 sólo he leído el resumen** (los R² y el número de experimentos). De MEDRAS 2016 he
   leído el texto completo.
-- **No he consultado los rendimientos publicados de dicéntricos.** La prueba go/no-go de P0 los
-  necesita en los dos lados y hoy no tengo ninguno: ni el del modelo (falta el contador) ni el de la
-  literatura (falta la búsqueda). La frase sobre un posible factor 3 o 4 de exceso es una conjetura
-  a partir de nuestra mediana de 8 malas reuniones por célula, **no una comparación hecha**.
+- **El lado de la literatura ya está (2026-12-24); el del modelo, no.** El objetivo de ~0,35–0,7
+  dicéntricos+anillos por célula está construido con coeficientes publicados, pero **el rendimiento
+  del modelo sigue sin medirse**: hace falta el contador de P0. Hasta entonces la tabla de `f` dice
+  qué habría que obtener, no qué se obtiene.
+- **Las dos cifras protraídas son aritmética mía, no valores publicados.** El 0,35–0,46 es αD con los
+  coeficientes de Vinnikov y Maznyk; el 0,46–0,68 añade el factor de Lea-Catcheside con los tiempos
+  de reunión de Liniecki et al. Ninguno de los dos artículos publica un rendimiento a 3,55 Gy en 24 h:
+  **no he encontrado un dato experimental en esas condiciones exactas**, y por eso doy dos
+  acotaciones en lugar de un número.
+- **No he verificado los coeficientes contra las tablas originales de los artículos**, sólo contra
+  sus resúmenes, que es donde constan los rangos de α y β que cito.
 - **La σ de MEDRAS equivalente a nuestro núcleo (0,195 µm) es aritmética mía**, no un valor que
   MEDRAS publique: sale de aplicar su escalado (`medrasrepair.py:46` × media geométrica del volumen
   de scoring, `medrasparser.py:160` con el troceado de `sddparser.py:66-69`) a la esfera de 4,65 µm
@@ -872,11 +963,43 @@ PubMed Central; los demás, por resumen y metadatos de PubMed.
    · PMID 30407901 · PMC6407706. Citado aquí por ser el formato común a los tres modelos; **no leído
    para este trabajo**.
 
+**Rendimientos citogenéticos, para la prueba de paso de P0** (búsqueda del 2026-12-24 vía PubMed)
+
+9. Vinnikov VA, Maznyk NA. *Cytogenetic dose-response in vitro for biological dosimetry after
+   exposure to high doses of gamma-rays.* Radiat Prot Dosimetry 2013;154(2):186-97.
+   [10.1093/rpd/ncs200](https://doi.org/10.1093/rpd/ncs200) · PMID 22923248. Coeficientes LQ para
+   dicéntricos+anillos con γ de Co-60: α = 0,098–0,129 célula⁻¹Gy⁻¹, β = 0,039–0,034 célula⁻¹Gy⁻².
+10. Vinnikov VA. *Effect of changing the radiation dose range on the in vitro cytogenetic dose
+    response to gamma-rays.* Int J Radiat Biol 2024;100(6):875-889.
+    [10.1080/09553002.2024.2338511](https://doi.org/10.1080/09553002.2024.2338511) · PMID 38647504.
+    Recopilación de 108 fuentes; el LQ vale hasta ~5 Gy, satura por encima.
+11. Liniecki J, Bajerska A, Wyszyńska K, Cisowska B. *Gamma-radiation-induced chromosomal aberrations
+    in human lymphocytes: dose-rate effects in stimulated and non-stimulated cells.* Mutat Res
+    1977;43(2):291-304. [10.1016/0027-5107(77)90012-4](https://doi.org/10.1016/0027-5107(77)90012-4)
+    · PMID 865497. Irradiación crónica **a lo largo de 24 h**; tiempos de reunión ~3 h (no
+    estimulados) y ~10 h (PHA).
+12. Loucas BD, Eberle R, Bailey SM, Cornforth MN. *Influence of dose rate on the induction of simple
+    and complex chromosome exchanges by gamma rays.* Radiat Res 2004;162(4):339-49.
+    [10.1667/rr3245](https://doi.org/10.1667/rr3245) · PMID 15447049. Reducción grande del
+    rendimiento por protracción (1,10 Gy/min frente a 0,08 cGy/min) y razón translocaciones
+    simples/dicéntricos simples próxima a la unidad en agudo, por mFISH de 24 colores.
+13. Schmitz S, Oskamp D, Pomplun E, Kriehuber R. *Chromosome aberrations induced by the Auger
+    electron emitter ¹²⁵I.* Mutat Res Genet Toxicol Environ Mutagen 2015;793:64-70.
+    [10.1016/j.mrgentox.2015.08.007](https://doi.org/10.1016/j.mrgentox.2015.08.007) · PMID 26520374.
+    **Con corrección publicada** en Mutat Res Genet Toxicol Environ Mutagen 2016;800-801:46,
+    [10.1016/j.mrgentox.2016.03.003](https://doi.org/10.1016/j.mrgentox.2016.03.003), no leída: sus
+    cifras quedan como no verificadas.
+14. OIEA. *Cytogenetic Dosimetry: Applications in Preparedness for and Response to Radiation
+    Emergencies* (EPR-Biodosimetry), Viena 2011, y *Cytogenetic Analysis for Radiation Dose
+    Assessment*, Technical Reports Series 405, Viena 2001. Citados por el marco LQ y por la
+    importancia del término lineal en exposiciones protraídas; consultados **a través del material
+    docente BIODOSE-21 de la propia OIEA**, no en los informes originales.
+
 **Nuestro modelo**
 
-9. `../CLAUDE.md` — descripción autorizada de la implementación, defectos conocidos y parámetros
-   inertes.
-10. [`modelo_destino_celular.md`](modelo_destino_celular.md) — modelo de destino celular, sus
+15. `../CLAUDE.md` — descripción autorizada de la implementación, defectos conocidos y parámetros
+    inertes.
+16. [`modelo_destino_celular.md`](modelo_destino_celular.md) — modelo de destino celular, sus
     problemas abiertos y los valores de literatura con referencias.
-11. [`resultados_I125_nanoparticulas.md`](resultados_I125_nanoparticulas.md) — resultados y la
+17. [`resultados_I125_nanoparticulas.md`](resultados_I125_nanoparticulas.md) — resultados y la
     evidencia que los respalda.
