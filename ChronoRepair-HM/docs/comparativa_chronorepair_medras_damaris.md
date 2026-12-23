@@ -1,0 +1,789 @@
+# ChronoRepair-HM frente a MEDRAS y DaMaRiS
+
+Comparación estructural y bibliográfica de los tres modelos, eje por eje, con juicio explícito sobre
+dónde cada uno es superior o inferior, en general y **para nuestro caso concreto**: MDA-MB-231 con
+nanopartículas de oro, I-125 (decaimiento exponencial, 24 h de exposición protraída, ~3,55 Gy
+nucleares), daño generado por TOPAS-nBio célula a célula y run a run, endpoint de supervivencia
+clonogénica.
+
+Escrito el 23 de diciembre de 2026. Las afirmaciones van marcadas **[código]** cuando salen de leer
+el código fuente (con fichero:línea), **[artículo]** cuando salen de una publicación, y **[no
+verificado]** cuando no se han podido comprobar. Cuando el artículo describe un mecanismo que el
+código publicado no implementa, se dice.
+
+Código externo leído: `Medras-MC` en el commit `0e51be7` (2025-12-02) y `damaris_topas-nbio` en el
+commit `cefdda7` (2021-06-25), clonados en sólo lectura fuera del repo. Nada de ello se ha ejecutado.
+
+---
+
+## Veredicto
+
+**MEDRAS es un modelo de letalidad; DaMaRiS es un modelo de bioquímica de la reparación;
+ChronoRepair-HM es un modelo de destino celular en el tiempo.** MEDRAS va de un reparto espacial de
+DSB a un espectro explícito de aberraciones cromosómicas —dicéntricos, anillos, fragmentos
+acéntricos— y de ahí a viabilidad, con 11 parámetros ajustados de una sola vez contra ~200 medidas y
+>800 curvas de supervivencia publicadas; es **muy superior a los otros dos en el paso de daño a
+muerte y en carga de validación**, y su código es ligero, mantenido y con licencia BSD. DaMaRiS
+resuelve la vía de NHEJ como una máquina de estados de proteínas con subdifusión CTRW real dentro de
+TOPAS: es **el único de los tres cuya cinética de reparación es mecanicista de verdad**, y el único
+que mide reclutamiento de Ku/DNA-PKcs y FRAP, pero no tiene ninguna noción de célula —ni ciclo, ni
+destino, ni supervivencia—, su horizonte típico es 24 h y por defecto **ignora los tiempos de
+aparición del daño**, lo que lo descarta para una exposición protraída.
+
+ChronoRepair-HM es inferior a MEDRAS en lo que más pesa aquí —la letalidad es una probabilidad
+efectiva por mala reunión, ajustada a **un** punto experimental, sin espectro de aberraciones ni
+distinción siquiera entre malas reuniones intra e intercromosómicas— y es inferior a DaMaRiS en
+realismo bioquímico y de movilidad. Aporta, en cambio, **lo único que ninguno de los dos tiene en
+código: progresión del ciclo celular en el tiempo con destinos y tiempos de muerte, rejilla temporal
+de 312 h, tasa de dosis variable y una cadena por célula real de TOPAS con tope de dosis por célula**.
+Para nuestro problema esa es exactamente la pieza necesaria, y es la razón por la que no se podría
+sustituir sin más por MEDRAS; pero también es el motivo por el que el resultado depende de un
+mecanismo letal único y mal acotado.
+
+---
+
+## Tabla maestra
+
+| Eje | ChronoRepair-HM | MEDRAS (Medras-MC) | DaMaRiS |
+|---|---|---|---|
+| **1. Entrada de daño** | SDD v2.0; usa posición 3D, cromosoma, par de bases, hebra, tiempos, tipos; dosis del `.phsp` | SDD; posición 3D, ID de cromosoma (4 campos), **posición genética**, tiempos, causa | SDD **v1.0**; posición, cromosoma/cromátida/brazo, posición genética, lesiones por extremo |
+| **Daño espacialmente heterogéneo** | Sí, y **por célula TOPAS individual** (`cellN/runM`) | Sí (lee las posiciones del fichero) | Sí, pero **una sola exposición** del fichero por corrida |
+| **2. Geometría nuclear** | Esfera 4,65 µm, confinamiento por rechazo; sin territorios ni bucles | Esfera; sin territorios; **sí tamaños de cromosoma y posición genética** | Esfera (radio configurable); sin territorios ni bucles |
+| **3. Cinética de reparación** | `standard`: 2 tasas; `foci_cycle`: NHEJ/HR/MMEJ por fase y heterocromatina | 2 tasas físicas + 3 tasas de aclarado de focos; sin fases | **Máquina de estados de 9 (NHEJ) o 24 (HR+NHEJ) transiciones** con constantes por proteína |
+| **4. Emparejamiento de extremos** | Kernel gaussiano σ = 0,25 µm + **selección codiciosa** del par más probable | Kernel gaussiano σ = 0,0419·radio, **muestreo proporcional: competencia cinética real** | **Reacción química a 25 nm** entre complejos DNA-PK, con subdifusión CTRW |
+| **Movilidad de extremos** | Browniana, D = 5·10⁻⁸ µm²/s; `'subdiffusion'` **no es subdifusiva** | **Ninguna**: posiciones estáticas, el kernel la sustituye | CTRW subdifusiva real (MSD ∝ t^α, α < 1) |
+| **Fallo de unión aislada** | **No existe** | **Sí** (`repairFailRate` = 1,46 %, con 13,5 % intercromosómico) | No |
+| **5. Complejidad del daño** | `standard`: 1 bit (≤4 / >4); `foci_*`: 19 niveles en la tasa | **1 bit** (simple/complejo) → tasa rápida o lenta | **Graduada y mecanicista**: recuento de lesiones limpiadas una a una antes de ligar |
+| **6. De daño a letalidad** | p = 1−(1−q)^M por malas reuniones + umbrales duros de DSB en dos puntos de control | **Espectro de aberraciones reconstruido**: dicéntricos, anillos, acéntricos → viabilidad | **Nada**: no hay modelo de muerte celular |
+| **Muerte en interfase** | No (con G1/S p53-defectivo) | En el artículo sí (escape de G1); **no en el código** | No aplica |
+| **Destino en un instante o integrado** | **Instante único** (ventanas de 4 h / 1 h lo mitigan) | Integrado: el estado final del cariotipo | No aplica |
+| **7. Endpoints** | DSB residuales, focos, malas reuniones, SF, causa y hora de muerte, mitosis completadas | DSB residuales, cinética de focos, espectro de aberraciones, mutación, viabilidad, separación de misrepair | DSB residuales, reclutamiento de Ku/PKcs/XRCC4, FRAP, MSD, separación y tiempo de misrepair |
+| **8. Estructura temporal** | **Rejilla explícita hasta 312 h, tasa de dosis exponencial, ciclo celular** | **Tiempo continuo dirigido por eventos**, sin rejilla; admite tiempos de aparición; sin ciclo | 24 h típicas; **tiempos del SDD desactivados por defecto**; sin ciclo |
+| **9. Parámetros libres / calibración** | ~14 continuos; **1 ajustado a 1 punto** | 11 (9 reparación + 2 muerte) ajustados **simultáneamente a ~200 medidas** | Constantes por proteína tomadas de literatura y ajustadas a cinéticas de reclutamiento y FRAP |
+| **10. Validación** | SF = 0,56 a 3,55 Gy, un punto, reproducido por construcción | **>800 curvas** publicadas: R² = 0,74 (X), 0,66 (protones), 0,77 (RBE carbono) | Cinéticas de proteínas, FRAP, residuales a 24 h (7,3 %), fidelidad frente a densidad de cúmulo |
+| **11. Software** | Python, en este repo, sin test suite | Python 3, **BSD simplificada**, mantenido (commit 2025-12) | C++ sobre TOPAS-nBio, **monohilo**, sin commits desde 2021-06 |
+| **12. Aptitud para nuestro caso** | La **única** cadena que da SF clonogénico con 24 h protraídas y 312 h de seguimiento | Letalidad muy superior, pero hay que construirle el ciclo y la protracción | Inadecuado tal cual: ni protracción ni destino celular |
+
+---
+
+## Eje 1 — Entrada de daño
+
+**ChronoRepair-HM** [código]. `induction/SDD.py` parsea SDD v2.0 genérico (cabecera y campos
+separados por `;`, subcampos por `,` y `/`). De cada sitio se usan: posición 3D
+(`damage.py:171`), `ChromosomeID`, par de bases, hebra, `LesionTime`/`ParticleTime` y los tipos de
+daño. La dosis se toma de la última línea del `DNADamage.phsp`. La complejidad se construye con una
+puntuación acumulada —5,0 por DSB, 0,1 por SSB, 0,001 por daño de base— sobre una ventana de
+`nbpForDSB` pares de bases (`damage.py:462-498`), y luego se descompone en el recuento entero
+`2·nDSB + nSSB + nBD` (`damage.py:1339-1346`).
+
+Lo distintivo no es el parseo sino **la granularidad de célula**: `CustomSimulator` lee
+`basepath/cellN/runM/`, de modo que cada célula simulada consume los runs de **su propia célula de
+TOPAS**, y `ReadDamage` acumula runs en orden aleatorio hasta alcanzar el tope de dosis de esa célula
+(`running.py:89-131`). Es decir, la heterogeneidad espacial *entre células* —que es justo lo que
+introducen las nanopartículas— se propaga intacta hasta el destino celular. Ninguno de los otros dos
+tiene ese concepto.
+
+**MEDRAS** [código]. `medrasparser.py:71-178` lee SDD y conserva, por extremo de rotura: índice de
+DSB, posición 3D, complejidad **binaria**, el `Chromosome ID` de cuatro campos, la **posición
+genética** a lo largo del cromosoma (convertida a MBP si viene en pares de bases,
+`medrasparser.py:126-131`), la orientación respecto del centrómero, el tiempo de aparición
+(`lesionTime + particleTime`, pasado a horas, línea 133-134) y la causa. El σ de misrepair se escala
+a la media geométrica del volumen de scoring declarado en la cabecera (`medrasparser.py:160`), y la
+dosis sale de la cabecera. Es el único de los tres que **usa la posición genética**, y de ahí viene
+toda su capacidad de reconstruir aberraciones.
+
+**DaMaRiS** [código]. `SDDreader/DrReaderSDD.cc` parsea con expresiones regulares **SDD v1.0**
+(`DrDSBGun.cc:184`, «Using SDDv1.0 damage format reader»): posición, `fChromasomeID` de cuatro
+enteros, `fChromasomePosition`, `DamageTypes`, `LesionTime` y `ParticleTime`. Dos limitaciones
+decisivas para nosotros [código]: `i:Ch/DaMaRiS/TurnOffTime = "True"` es el valor del ejemplo y, de
+hecho, **el comportamiento por defecto documentado** (`DaMaRiS.run`: «If not set will default to
+true, that is timing information will >not< be used»), y `DrDSBGun.cc:374-377` pone entonces todos
+los `fLesionTime` a 0; y `SelectFromExposureNumber = -1` hace que de un fichero con varias
+exposiciones se tome **una al azar**. Un daño repartido a lo largo de 24 h entra como instantáneo.
+
+**Juicio.** Para daño espacialmente heterogéneo los tres sirven; para daño *temporalmente* repartido
+y *por célula*, sólo nosotros y MEDRAS, y DaMaRiS queda fuera. Nuestra ventaja sobre MEDRAS en este
+eje es organizativa (la cadena por célula con tope de dosis), no de formato.
+
+---
+
+## Eje 2 — Geometría nuclear y de cromatina
+
+Ninguno de los tres modela territorios cromosómicos, bucles ni estructura fractal de la cromatina.
+Los tres son esferas.
+
+- **ChronoRepair-HM** [código]: esfera de radio `nucleusMaxRadius` (4,65 µm en nuestra
+  configuración), aplicada sólo como rechazo de los pasos de difusión que salen
+  (`running.py:694-704`). El `ChromosomeID` se arrastra en cada `BeTrack` (`running.py:247`) **pero
+  no se usa para nada**: ni en la geometría, ni —y esto es lo grave, eje 4— en la clasificación de
+  las malas reuniones. La única concesión a la cromatina es la fracción de heterocromatina por fase
+  (`models.py`, `[chromatin]` del INI), leída sólo por los modelos de focos.
+- **MEDRAS** [código]: la geometría 3D viene del fichero y el σ se escala al volumen de scoring, pero
+  además mantiene la **estructura lineal de los cromosomas** —número y tamaño desde la cabecera SDD,
+  posición genética y lado del centrómero por extremo— y sobre ella reconstruye el cariotipo
+  resultante (`analyzeAberrations.py:198-247`). No es geometría 3D de cromatina, es **topología
+  genética**, que para aberraciones es lo que hace falta.
+- **DaMaRiS** [código]: esfera de radio `BoundingCellOrNucleusRadius`, con el aviso explícito en
+  `DaMaRiS.run` de que no admite otra forma y ha de estar centrada en el origen. En el artículo de
+  2018 el núcleo es de 5 µm de diámetro, «como el de un linfocito» [artículo,
+  [10.1038/s41598-018-21111-8](https://doi.org/10.1038/s41598-018-21111-8)].
+
+**Juicio.** Empate en ausencia de geometría de cromatina; MEDRAS gana por llevar la topología
+genética, que es lo que convierte una mala reunión en una aberración nombrable. Es inferioridad
+**general y para nuestro caso**: con nanopartículas peri-nucleares la pregunta interesante sería si
+el daño se concentra en la periferia nuclear, y ninguno de los tres tiene territorios para
+responderla.
+
+---
+
+## Eje 3 — Cinética de reparación
+
+**ChronoRepair-HM** [código]. Dos modelos en uso:
+
+- `standard` (`processes.py:510-561`): probabilidad por pareja
+  `(1 − e^{−r·Δt})·exp(−d²/2σ²)`, con `r` = `repairRateNCNC` = 2,0·10⁻⁴ s⁻¹ si ambos extremos tienen
+  complejidad ≤ 4 y `repairRateComplex` = 1,0·10⁻⁵ s⁻¹ si no (`models.py:168-177`). Sin vías, sin
+  fase del ciclo, sin oxígeno (el parámetro llega y se ignora).
+- `foci_cycle` (`processes.py:256-415`): tres vías —NHEJ, HR, MMEJ— elegidas por sorteo según fase
+  del ciclo (HR sólo en S/G2, con copia disponible), accesibilidad por heterocromatina y
+  disponibilidad de proteína; tiempos de formación, reparación (19 niveles de complejidad) y
+  resolución con medias tomadas de `models.py:269-342` (NHEJ 10→600 min, HR 50→900 min, MMEJ
+  0,1→90 min). Es, con diferencia, el más articulado de los nuestros — y el que hasta el 22 de
+  diciembre de 2026 **nunca había funcionado** (ver `../CLAUDE.md`).
+
+**MEDRAS** [código]. Dos tasas físicas de interacción: `fastRate` = 2,07 h⁻¹ para roturas simples y
+`slowRate` = 0,259 h⁻¹ para complejas (`misrepaircalculator.py:45-46`), divididas por 2 por extremo
+(`misrepaircalculator.py:214`). Sobre ellas, **tres tasas de aclarado de focos** —`fastFoci` = 8,12,
+`slowFoci` = 0,405 y `mmejFoci` = 0,0176 h⁻¹ (líneas 49-51)— que se suman al tiempo de unión física
+cuando se quiere comparar con γH2AX o 53BP1 en lugar de con PFGE
+(`misrepaircalculator.py:103-141`). Esa separación entre *unión física* y *desaparición del foco* es
+una distinción que nuestros modelos no hacen: `foci_cycle` tiene `mu_resolve`, pero las curvas de
+salida cuentan DSB, no focos resueltos. No hay vías ni fases del ciclo en el código MC.
+
+**DaMaRiS** [código]. Es otro nivel. La reparación es una **máquina de estados de proteínas**
+definida en fichero de parámetros de TOPAS: `pathwayNHEJ.txt` declara 9 transiciones y 1 reacción;
+`pathwayHR.txt`, 24 transiciones y al menos 3 reacciones. Constantes del ejemplo NHEJ: inhibición a
+0,85 s y recuperación a 3,8 s; carga de Ku70/80 a 1,1 s; de DNA-PKcs a 1,2 s; estabilización del
+complejo sináptico a 250 s; disociación del complejo largo a 140 s; limpieza de backbone a 300 s y de
+bases a 900 s; ligación final a 1200 s, **condicionada a que el extremo esté limpio**
+(`requireClean = "true"`). El artículo de 2018 dice que estas constantes se ajustaron a cinéticas
+publicadas de reclutamiento de Ku70/80 y DNA-PKcs en células Xrs6 y V3 irradiadas con láser, y las
+de reparación a células AG01522 irradiadas con protones [artículo,
+[10.1038/s41598-018-21111-8](https://doi.org/10.1038/s41598-018-21111-8)]; el de 2020 añade que el
+ajuste se hizo **mecanismo a mecanismo y en secuencia, para evitar el sobreajuste** [artículo,
+[10.1016/j.dnarep.2019.102743](https://doi.org/10.1016/j.dnarep.2019.102743)].
+
+**Juicio.** DaMaRiS es claramente superior en este eje, en general y sin matices: sus constantes son
+identificables una a una contra observables distintos (reclutamiento, FRAP, residuales), mientras que
+nuestras dos tasas y las de MEDRAS son efectivas. MEDRAS es superior a nosotros por distinguir unión
+física de aclarado de foco, que es lo que permite comparar con el mismo experimento que el
+experimentador hizo. Nuestro `standard` es el más pobre de los tres. Matiz para nuestro caso: a una
+tasa de dosis de ~0,15 Gy/h, con el daño llegando a lo largo de 24 h y el seguimiento a 312 h, el
+detalle de segundos de DaMaRiS es irrelevante —todo ocurre dentro del primer paso de nuestra
+rejilla—, así que aquí su superioridad **no se cobra**.
+
+---
+
+## Eje 4 — Emparejamiento de extremos y mala reunión
+
+Este es el eje donde las tres arquitecturas divergen más, y donde está el hallazgo más importante
+para nuestro trabajo.
+
+**ChronoRepair-HM** [código]. `RepairStandard` (`processes.py:510-547`) construye la matriz de
+probabilidades por pareja, sortea cada pareja de forma independiente y después **deduplica
+quedándose, para cada extremo, con la pareja más probable entre las todavía libres**. El radio de
+interacción es efectivamente infinito (`InteractionRadius = 1e8`, `processes.py:238`), así que el
+único discriminante es el kernel gaussiano con σ = 0,25 µm. Una mala reunión es *cualquier* unión
+entre extremos con `DSBid` distinto (`running.py:462-470`); **no se mira el cromosoma**, pese a que
+el `ChromosomeID` está ahí.
+
+La movilidad: difusión browniana con D = 5·10⁻⁸ µm²/s (`models.py:152`), rechazando los pasos que
+salen del núcleo. *Derivado de esas constantes*: en las 312 h de la rejilla el desplazamiento
+cuadrático medio por eje es √(D·T) = √(5·10⁻⁸ · 1,12·10⁶) ≈ **0,24 µm**, del mismo orden que los 168 nm
+en 24 h que mide DaMaRiS [artículo, 2018]. El orden de magnitud, pues, es razonable. Pero el modo
+`'subdiffusion'` **no es subdifusivo**: `processes.py:196-209` aplica exactamente el mismo paso
+gaussiano `√(D·Δt)` y lo único que cambia es que un extremo con `IsFixed` no se mueve. No hay
+tiempos de espera ni MSD sublineal. Es un nombre engañoso, no un modelo distinto.
+
+**MEDRAS** [código]. No hay difusión en absoluto: las posiciones son las del fichero, y toda la
+proximidad está en el kernel `exp(−d²/2σ²)` con σ = 0,04187 × radio nuclear (`medrasrepair.py:46`,
+`medrasparser.py:160`). A cambio, el emparejamiento es **competencia cinética de verdad**: cada
+extremo tiene una tasa de interacción total igual a la suma de su kernel con *todos* los demás
+extremos vivos, se sortea cuál reacciona primero y después se elige su pareja **muestreando
+proporcionalmente al kernel** (`pickRepair`, `misrepaircalculator.py:90-97`, y el bucle de
+`singleRepair`, líneas 219-285). La pareja correcta compite con todas las incorrectas en pie de
+igualdad probabilística; no hay heurística de «la más probable».
+
+Esa diferencia no es cosmética. Nuestra selección codiciosa **sesga sistemáticamente hacia la pareja
+correcta**, porque los dos extremos de una misma DSB nacen a distancia casi nula y por tanto con el
+kernel más alto de todos; el muestreo proporcional de MEDRAS le da a cada vecino incorrecto su peso.
+Dicho de otro modo: a igualdad de σ, nuestro emparejamiento produce menos malas reuniones que el
+suyo, y el déficit se compensa después en `q`.
+
+Y hay algo mayor. MEDRAS incluye **fallo de reparación de roturas aisladas**: aun una unión
+correctamente emparejada falla con probabilidad `repairFailRate` = 1 − 0,98537 ≈ 1,46 %, y cuando
+falla se reubica el extremo en otro punto, con 13,48 % de probabilidad en **otro cromosoma** y 24,26 %
+como deleción grande (`misrepaircalculator.py:54-57`, `repairFailureLocation`, línea 144). El
+readme lo justifica así [artículo/readme]: «existe evidencia de que pueden producirse malas
+reuniones incluso para DSB aisladas, como a tasas de dosis y LET bajas», y el artículo de 2016 lo
+contrasta con rendimientos de dicéntricos a tasas de dosis < 0,1 Gy/h, donde las interacciones entre
+varias DSB «son extremadamente raras» [artículo,
+[10.1038/srep33290](https://doi.org/10.1038/srep33290)].
+
+**Nuestra tasa de dosis es 3,55 Gy en 24 h ≈ 0,15 Gy/h**, el mismo orden. Es decir: estamos operando
+justo en el régimen donde MEDRAS afirma que el mecanismo binario que nosotros usamos como *única*
+fuente de letalidad es marginal, y donde la letalidad real vendría de un mecanismo que nuestro modelo
+no tiene. Esto da una lectura mecanicista incómoda de nuestra calibración: `q` ajustada (M½ = 9,0)
+puede estar absorbiendo, en forma de «cada mala reunión binaria es muy letal», lo que en MEDRAS es
+«hay además un 1,46 % de uniones aisladas que fallan». Las dos cosas producen el mismo SF a una
+dosis y **divergen al cambiar la tasa de dosis**, que es precisamente lo que varía entre escenarios
+con distinta carga de nanopartículas si alguna vez se comparan a actividad igualada en vez de a dosis
+igualada.
+
+**DaMaRiS** [código]. La unión es una **reacción química** de Geant4-DNA entre dos moléculas
+`DSBEnd_PKcs` dentro de un `reactionRange` de 25,0 nm (`pathwayNHEJ.txt`, Reaction 1), con los
+extremos moviéndose por subdifusión CTRW real
+(`damaris/source/motion/DrTransportation_Subdiffusion_CTRW.cc`; parámetros en `motion.txt`:
+`DiffusionMode = 1`, `D_jump = 2,808·10¹¹`, `MinWaitingTime = 1e9 ps`). La mala reunión se detecta
+comparando el `fCorrectPartnerBreakMoleculeID` (`DrCheckBreaks.cc:44-50`) y **se clasifica**:
+intercromosómica, intercromátida, interbrazo o intrabrazo, comparando los cuatro campos del
+`fChromasomeID` y la posición genética (`DrCheckBreaks.cc:56-74`). Los extremos huérfanos: un extremo
+que no logra sinapsis queda simplemente sin reparar y se cuenta como residual
+(`DrCheckBreaks.cc:86`); el complejo sináptico largo puede disociarse y devolver dos extremos libres
+(transición 9 de `pathwayNHEJ.txt`, 140 s), que es el mecanismo que permite el intercambio de parejas.
+
+**Juicio.** Los tres son inferiores a MEDRAS aquí por razones distintas: nosotros por la heurística
+codiciosa, la ausencia de fallo de unión aislada y la falta de clasificación intra/inter cromosoma;
+DaMaRiS porque, aunque clasifica mejor que nosotros y su movilidad es la única físicamente
+defendible, su radio de reacción de 25 nm y su confinamiento de ~168 nm hacen que las interacciones
+sean casi exclusivamente intra-traza, lo que a 0,15 Gy/h deja esencialmente cero malas reuniones.
+**Para nuestro caso la carencia más cara, con diferencia, es la ausencia de fallo de unión aislada.**
+
+---
+
+## Eje 5 — Tratamiento de la complejidad del daño
+
+| | cómo entra | granularidad |
+|---|---|---|
+| ChronoRepair-HM `standard` | umbral binario en 4: por encima, la tasa es **20 veces menor** (2·10⁻⁴ → 1·10⁻⁵ s⁻¹) | 1 bit |
+| ChronoRepair-HM `foci_*` | índice de 19 niveles sobre `mu_repair`, **y** `pMisrepair · complejidad/2` | graduada, entra también en la probabilidad de mala reunión |
+| MEDRAS | binaria (> 2 lesiones adicionales ⇒ compleja, `medrasparser.py:108-113`): tasa rápida o lenta, y aclarado de foco rápido o lento | 1 bit |
+| DaMaRiS | **recuento entero** de lesiones de base y de backbone por extremo, retiradas **de una en una** (300 s cada backbone, 900 s cada base) y con la ligación bloqueada hasta que el extremo está limpio | mecanicista |
+
+[código] para los cuatro: `processes.py:556-559`; `processes.py:328-344`; `medrasparser.py:108-113` y
+`misrepaircalculator.py:45-51`; `pathwayNHEJ.txt` cambios 6-8 más
+`DrProteinKinetics_Generic.cc:148-179`.
+
+Una observación que conviene retener, porque limita lo que cabe esperar de graduar la complejidad:
+el artículo de DaMaRiS de 2018 **midió** el efecto y encontró que, en su modelo, la complejidad de
+las roturas **no afecta a la fracción mal reparada** —reejecutaron con sólo roturas simples y con
+sólo complejas y no hallaron diferencia [artículo,
+[10.1038/s41598-018-21111-8](https://doi.org/10.1038/s41598-018-21111-8)]. En ese modelo lo que
+predice la mala reunión es la *densidad de cúmulo* a 70 nm, no la complejidad. Es un aviso directo
+contra invertir esfuerzo en graduar nuestra complejidad esperando que mueva la letalidad.
+
+**Juicio.** DaMaRiS superior en general; MEDRAS y nuestro `standard` empatan en pobreza. Para nuestro
+caso el eje es casi irrelevante por dos vías independientes: la fracción compleja es prácticamente
+idéntica en los cinco escenarios (6,22–6,72 %, `resultados_I125_nanoparticulas.md` §5) y el modelo de
+DaMaRiS dice que aunque no lo fuera no cambiaría la mala reunión.
+
+---
+
+## Eje 6 — De daño a letalidad (el eje central)
+
+**MEDRAS, en el código** [código]. `analyzeAberrations.doRepair` reconstruye el cariotipo: parte los
+cromosomas por las roturas, reensambla los fragmentos según las uniones registradas y clasifica el
+resultado en cromosomas normales, fragmentos acéntricos (lineales y grandes), lineales multicéntricos
+y anillos céntricos y acéntricos (`analyzeAberrations.py:154-247`). De ahí sale el recuento
+«tradicional» —dicéntricos y multicéntricos, anillos, exceso de fragmentos lineales— y **la
+viabilidad es exactamente `multicéntricos + anillos + exceso de fragmentos == 0`**
+(`analyzeAberrations.py:361-365`). Determinista dado el cariotipo final. También puede cuantificar
+ADN perdido en fragmentos pequeños, comparable con PFGE.
+
+**MEDRAS, en el artículo, y que el código no implementa** [artículo,
+[10.1038/srep33290](https://doi.org/10.1038/srep33290)]. El modelo publicado tiene **tres rutas de
+muerte**, no una:
+
+1. letalidad por aberraciones (deleciones grandes; en G2 exige que ambas cromátidas la vean o que la
+   aberración impida la mitosis) — es la única que está en `Medras-MC`;
+2. **muerte mitótica**, con supervivencia exponencial en el número de DSB presentes en mitosis,
+   `exp(−φ·N_m)`, con φ compartido entre líneas; el artículo la vincula al escape del punto de
+   control G2, «que se sabe que ocurre cuando quedan menos de 20 DSB»;
+3. **arresto G1 / apoptosis**, con probabilidad de escapar de G1 `exp(−ψ·N_{G1})`, declaradamente «un
+   modelo muy simplificado», y desactivado en líneas con el control G1 defectuoso —el artículo lo
+   hace explícitamente con CHO, por tener el control G1 defectivo.
+
+El readme del repositorio lo advierte sin ambages: la viabilidad por aberraciones «no se corresponde
+directamente con la supervivencia en todas las células, pues algunas tienen vías activas de arresto o
+apoptosis que pueden causar pérdida de viabilidad en función del nivel global de daño,
+independientemente de la mala reunión final». **Conclusión de este contraste: el espectro de
+aberraciones de MEDRAS es superior al nuestro y está en el código; su modelo de muerte completo es
+superior al nuestro y NO está en el código.** Quien quiera las rutas 2 y 3 ha de reimplementarlas.
+
+Es una simetría llamativa: la ruta 2 de MEDRAS (exponencial en DSB presentes en mitosis) y la ruta 3
+(exponencial en DSB en G1) son, estructuralmente, versiones suaves de nuestros umbrales duros de DSB
+en G2/M y G1/S. Nosotros tenemos la forma funcional peor (escalón en vez de exponencial) pero la
+tenemos ejecutándose; ellos tienen la mejor, publicada y ajustada, y no la distribuyen.
+
+**DaMaRiS** [código]. No hay modelo de letalidad. El punto final es `CheckRepairFidelity`: residuales,
+mal reparadas y su clasificación por cromosoma/cromátida/brazo. El artículo de 2018 razona sobre la
+letalidad en prosa —las mal reparadas son «lesiones potencialmente letales», las residuales causan
+arresto o catástrofe mitótica— pero **no lo modela** [artículo,
+[10.1038/s41598-018-21111-8](https://doi.org/10.1038/s41598-018-21111-8)], y de hecho su propuesta
+práctica es correlacionar densidad de cúmulo y LET con rendimientos de residuales y mal reparadas,
+dejando el paso a muerte celular para el usuario.
+
+**ChronoRepair-HM** [código]. Dos mecanismos, descritos en detalle en
+[`modelo_destino_celular.md`](modelo_destino_celular.md) y en `../CLAUDE.md`: umbrales duros sobre el
+recuento de DSB sin reparar en G1/S y G2/M, y catástrofe mitótica con `p = 1−(1−q)^M` sobre las malas
+reuniones acumuladas. En la configuración vigente los seis umbrales de DSB son **inertes** (la
+mediana de DSB en el instante decisivo es 1) y el 100 % de las muertes son catástrofe mitótica, de
+modo que el modelo está reducido a **un mecanismo con un parámetro ajustado a un dato**. Y el
+veredicto se aplica en un **instante único**, el del vencimiento de un reloj exponencial, con los
+veredictos de los demás pasos descartados.
+
+**Juicio, sin rodeos.** Este es el eje donde nuestra inferioridad es más grande y menos discutible,
+tanto en general como para nuestro caso. MEDRAS nombra la lesión letal (un dicéntrico es letal porque
+una célula con dos centrómeros no segrega), nosotros la parametrizamos (`q` es «probabilidad efectiva
+de perder capacidad reproductiva por mala reunión»). La diferencia práctica es que el criterio de
+MEDRAS **no tiene parámetro libre una vez reconstruido el cariotipo**, y el nuestro es un parámetro
+libre que se come el único dato experimental que tenemos.
+
+Nuestra única superioridad real en este eje: **el tiempo**. En MEDRAS la muerte es un juicio sobre el
+estado final; en el nuestro, una célula tiene un ciclo, atraviesa mitosis, y se registra *cuándo* y
+*por qué* muere, además de cuántas divisiones completó. Para un ensayo clonogénico con 24 h de
+exposición y 312 h de seguimiento eso no es un lujo: es la diferencia entre poder contar colonias y
+no poder.
+
+---
+
+## Eje 7 — Endpoints
+
+| endpoint | ChronoRepair-HM | MEDRAS | DaMaRiS |
+|---|---|---|---|
+| DSB residuales vs tiempo | sí (`runoutputDSB`) | sí (tiempo de simulación configurable) | sí, normalizado a inicial |
+| Cinética de focos | sí en los modelos de focos | sí, con aclarado separado de la unión física | sí (reclutamiento de Ku, PKcs, XRCC4) |
+| Recuento de malas reuniones | sí, acumulado | sí, y con **separación espacial** y tasa intercromosómica | sí, con separación, tiempo y **clasificación cito-estructural** |
+| Espectro de aberraciones | **no** | **sí** (dicéntricos, anillos, acéntricos, mFISH) | no (sólo la clasificación del par) |
+| Mutación | no | sí [artículo 2016] | no |
+| Fracción de supervivencia | **sí** | no en el código; sí en el artículo | **no** |
+| Modalidades de muerte | sí (necrosis / apoptosis / catástrofe / arresto, con hora) | no en el código | no |
+| Tamaño de colonia | parcial: mitosis completadas por célula | no | no |
+| MSD / FRAP | no | no | **sí** |
+| ADN en fragmentos pequeños (PFGE) | no | sí | no |
+
+**Juicio.** MEDRAS produce el repertorio más amplio y, sobre todo, el más *contrastable*: cada
+endpoint suyo tiene un experimento estándar enfrente. Nosotros somos los únicos que damos SF y
+modalidad de muerte en código, que es lo que nuestro proyecto necesita entregar. DaMaRiS es el único
+que da observables de biología molecular (FRAP, reclutamiento), que son inútiles para nuestro
+endpoint y valiosísimos para validar una cinética.
+
+---
+
+## Eje 8 — Estructura temporal
+
+**ChronoRepair-HM** [código]. Reloj explícito construido de `timeOptions = [t0, tf, nSteps,
+customTimePoints]`; nuestra rejilla es `0:49:1, 51:121:3, 132:313:12` h, 89 puntos hasta **312 h**.
+Tasa de dosis variable con `doseratefunction ∈ {uniform, linear, exponential}`: con `exponential` el
+tiempo asignado a cada run sale de invertir el decaimiento,
+`t = −(1/λ)·ln(1 − λ·d/ḋ₀)` (`running.py:138-152`), con λ = ln2/semivida; el I-125 entra así con su
+semivida de 59,39 d. Progresión del ciclo celular con duraciones exponenciales por estadio
+(`processes.py:57-93`). `Clock._validateTimePoints` comprueba que la rejilla tesela el eje temporal
+sin solapes ni huecos, que es lo que impide perder lesiones silenciosamente al cambiar de resolución.
+Es, de largo, nuestra arquitectura más cuidada.
+
+**MEDRAS** [código]. **No hay rejilla**: `singleRepair` es un bucle de eventos en tiempo continuo que
+alterna «próxima reparación» y «próxima aparición de rotura», muestreando tiempos exponenciales
+(`misrepaircalculator.py:219-285`). Las roturas entran ordenadas por su tiempo de aparición leído del
+SDD, y `finalTime` corta donde se quiera. Para una exposición protraída esto es **mejor que una
+rejilla**: no hay elección de paso, no hay teselado que validar y no hay pérdida de lesiones posible.
+Lo que no hay es ciclo celular ni fases: las fases entran en el artículo como escenarios («irradiada
+en G1», «irradiada en G2»), no como progresión.
+
+**DaMaRiS** [código]. `DaMaRiSStageTimeEnd = 86400 s` (24 h) en el ejemplo, con el comentario de que
+«consideraría 24 horas una corrida estándar» porque «la mayor parte de la reparación de DSB ocurre en
+~30 min». Sin ciclo celular. Y, como se dijo, los tiempos de aparición desactivados por defecto. Para
+una exposición de 24 h con seguimiento de 13 días, **no sirve**.
+
+**Juicio.** MEDRAS es superior a nosotros en el tratamiento del tiempo de la *reparación* (eventos
+continuos frente a rejilla); nosotros somos los únicos con tiempo del *ciclo celular*, que es otra
+escala y otro problema. DaMaRiS es inferior a ambos para nuestro caso y no pretende otra cosa.
+
+---
+
+## Eje 9 — Parámetros libres y carga de calibración
+
+Aquí la comparación es brutal, y conviene escribirla sin amortiguar.
+
+**MEDRAS** [artículo, [10.1038/srep33290](https://doi.org/10.1038/srep33290)]: **11 parámetros —9 de
+reparación y 2 de tasas de muerte— ajustados en un único ajuste simultáneo sobre cerca de 200
+medidas experimentales**, abarcando cinéticas de γH2AX, PFGE, rendimientos de aberraciones
+cromosómicas y tasas de mutación, de múltiples fenotipos celulares y condiciones; el artículo
+reporta además covarianzas pequeñas e intervalos de confianza estrechos. Datos *no* incluidos en el
+ajuste —la proporción de dicéntricos frente a aberraciones totales, y los rendimientos a tasa de
+dosis < 0,1 Gy/h— se usaron como comprobación independiente. En 2017 [artículo,
+[10.1038/s41598-017-10820-1](https://doi.org/10.1038/s41598-017-10820-1)] el mismo conjunto se
+contrasta contra **más de 800 experimentos publicados**, estratificando la radiosensibilidad a rayos X
+**sin ningún parámetro específico de línea celular** (R² = 0,74), con **un solo** parámetro adicional
+para protones (R² = 0,66), y prediciendo después la RBE de carbono (R² = 0,77) sin volver a ajustar.
+
+**DaMaRiS** [artículo, 2018 y 2020]: las constantes de tiempo se toman de literatura de reclutamiento
+de proteínas y se ajustan a cinéticas publicadas, mecanismo a mecanismo y en secuencia, explícitamente
+para no sobreajustar; la magnitud de la movilidad se escaló para reproducir el rendimiento de
+residuales publicado, y los autores señalan que la escala resultante de movimiento es por tanto una
+**propiedad emergente** y no un parámetro ajustado al endpoint. La fracción sensible del núcleo
+(15 %) se ajustó a rendimientos iniciales de DSB de la literatura. No he contado el número total de
+constantes libres: en `pathwayHR.txt` hay 24 tiempos de transición más los radios de reacción, pero
+cuántos son verdaderamente libres y cuántos están fijados por una medida es algo que el artículo
+discute y yo no he verificado uno a uno [no verificado].
+
+**ChronoRepair-HM**: del orden de **14 grados de libertad continuos** y **un (1) punto experimental**,
+SF = 0,56 a 3,55 Gy. Un dato fija exactamente un parámetro; el trabajo honesto consistió en fijar los
+otros trece desde fuera (duplicación medida, fracciones del ciclo, umbrales G2/M de la literatura,
+ventanas de integración) y ajustar sólo `misrejoins_at_half_lethality`. Esa disciplina es correcta y
+está documentada. Pero el resultado es que **el modelo reproduce 0,56 por construcción** y, como el
+único mecanismo activo es la catástrofe mitótica, **el ajuste no puede distinguir acertar por las
+razones correctas de compensar un error estructural** — y el eje 4 acaba de identificar un candidato
+concreto a error estructural compensado (la ausencia de fallo de unión aislada a tasa de dosis baja).
+
+Para ponerlo en una frase: MEDRAS tiene **~18 medidas por parámetro**; nosotros tenemos **0,07**.
+
+**Juicio.** Inferioridad masiva, general y para nuestro caso. No es un defecto de diseño del código
+sino de la base de datos experimental disponible: con un punto no se puede hacer más. Lo que sí es
+decisión nuestra, y mejorable, es **qué parámetro se elige como el ajustado**: `q` es el que más
+mueve el SF, pero también el que menos interpretación física tiene.
+
+---
+
+## Eje 10 — Evidencia de validación
+
+- **MEDRAS**: X, protones y carbono; múltiples líneas y fenotipos (competentes y deficientes en
+  NHEJ); endpoints de cinética de reparación, aberraciones, mutación y supervivencia; dosis agudas y
+  tasas de dosis muy bajas. R² de 0,74 / 0,66 / 0,77 según radiación [artículo, 2016 y 2017]. El
+  artículo señala que el modelo **sobreestima ligeramente** las dosis medias de inactivación, lo que
+  interpretan como que «algunas vías de muerte no están aún plenamente contempladas».
+- **DaMaRiS**: reclutamiento de Ku70/80 y DNA-PKcs (Xrs6, V3, láser), FRAP, cinéticas de reparación
+  en AG01522 con protones, y residuales a 24 h; protones, alfas y carbono en un rango de LET. El
+  propio artículo advierte que, por cómo está ajustado, **su respuesta no es representativa de un
+  tipo celular concreto** [artículo, 2018], y que los residuales salen sistemáticamente por debajo
+  de los focos de 53BP1 medidos por Chaudhary et al.
+- **ChronoRepair-HM**: un punto de SF, reproducido por construcción; acuerdo entre dos de nuestros
+  propios modelos de reparación (`standard` y `foci_cycle`) tras calibrar cada uno por separado, que
+  es tranquilizador pero **no es validación independiente**; y `foci_cycle` sigue siendo *probado, no
+  validado*, con una corrida de 80 células como toda la evidencia tras corregir cuatro defectos.
+
+**Juicio.** No hay comparación. Nuestra validación es, en rigor, inexistente; la de DaMaRiS es
+sólida pero de otros observables (bioquímicos, no de supervivencia); la de MEDRAS es la referencia
+del campo en supervivencia y aberraciones.
+
+---
+
+## Eje 11 — Software
+
+| | ChronoRepair-HM | MEDRAS | DaMaRiS |
+|---|---|---|---|
+| Lenguaje | Python (numpy/scipy/matplotlib) | Python 3 (numpy, scipy, openpyxl, matplotlib) | C++, extensión de TOPAS-nBio |
+| Acoplamiento con TOPAS | posproceso: lee SDD + `.phsp` | posproceso: lee SDD | **dentro** de TOPAS, como química de Geant4-DNA |
+| Tamaño | ~4 450 líneas en el núcleo | ~2 760 líneas en total | ~63 ficheros, C++ |
+| Paralelismo | por repeticiones, desde el script | repeticiones en bucle | **monohilo** (`i:Ts/NumberOfThreads = 1`) |
+| Licencia | fork local del paquete de Bertolet | **BSD simplificada** (cabecera de cada fichero) | licencia de las extensiones TOPAS-nBio |
+| Mantenimiento | activo (este repo) | **activo**: último commit 2025-12-02 | **último commit 2021-06-25** |
+| Tests | ninguno en este paquete | ninguno visible | ninguno visible |
+| Facilidad de tomar prestado un módulo | — | **alta**: `misrepaircalculator.py` y `analyzeAberrations.py` son autocontenidos y en Python | baja: habría que compilar TOPAS con la extensión |
+
+Dos detalles menores [código]: el `DaMaRiS.run` del ejemplo remite a un `LICENCE.txt` «en el
+directorio DaMaRiS» que **no está en el repositorio de releases**; y el readme de MEDRAS advierte de
+que, como el SDD no lleva información espacial de los cromosomas, el mecanismo de fallo de reparación
+no puede tener en cuenta su proximidad, de modo que los *totales* de aberraciones son fiables pero
+«los cromosomas concretos implicados en los intercambios pueden no reflejar la distribución nuclear
+modelada».
+
+**Juicio.** MEDRAS es el más fácil de reutilizar con diferencia: Python, BSD, módulos
+autocontenidos y mantenido. **Esto es relevante práctico, no cosmético**: de los tres, es el único
+del que podríamos tomar prestado un módulo entero sin reescribirlo.
+
+---
+
+## Eje 12 — Aplicabilidad a nuestro problema concreto
+
+Nuestro problema tiene cuatro rasgos, y conviene ver cuál de los tres resiste cada uno.
+
+1. **Electrones Auger de I-125.** Los tres son agnósticos respecto a la radiación: consumen SDD. La
+   física la pone TOPAS. Empate — y es importante decirlo, porque significa que la elección de modelo
+   de reparación no es donde se juega el efecto Auger.
+2. **Dosis intranuclear heterogénea por nanopartículas.** Los tres leen posiciones 3D, así que los
+   tres propagarían una heterogeneidad espacial. Nosotros somos los únicos con granularidad de
+   **célula** (cada célula simulada hereda el daño de su célula de TOPAS y su propio tope de dosis).
+   DaMaRiS, al tomar una exposición al azar del fichero, pierde esa correspondencia. En nuestro caso
+   concreto el punto resulta ser **académico**: las nanopartículas están todas fuera del núcleo (la
+   más cercana a 17 nm de la superficie) y, a dosis igualada, el espectro de daño de entrada es
+   indistinguible entre escenarios (`resultados_I125_nanoparticulas.md` §5).
+3. **24 h protraídas.** Nosotros, bien (tasa de dosis exponencial y tiempos de aparición por run).
+   MEDRAS, **mejor** (tiempo continuo dirigido por eventos, sin rejilla). DaMaRiS, mal: tiempos
+   desactivados por defecto y horizonte de 24 h.
+4. **SF clonogénico como endpoint.** Nosotros, el único de los tres con SF, modalidad de muerte y
+   recuento de divisiones **en código**. MEDRAS daría viabilidad por aberraciones, que es un
+   subrogado mejor fundado pero no es una colonia, y sus rutas de muerte mitótica y de apoptosis
+   habría que reimplementarlas desde el artículo. DaMaRiS, nada.
+
+**Veredicto de aplicabilidad.** Para este trabajo la arquitectura correcta no es ninguno de los tres
+puro, sino **nuestro bucle temporal y de ciclo celular alimentando el criterio de letalidad de
+MEDRAS**. Ese es el contenido de la sección siguiente.
+
+---
+
+## Dónde es superior cada uno, y dónde inferior
+
+### MEDRAS
+
+**Superior** porque la letalidad es *estructural, no paramétrica*: reconstruye el cariotipo y declara
+inviable a la célula con un multicéntrico, un anillo o un fragmento excedente, lo cual no tiene
+parámetro libre una vez reconstruidas las uniones; porque su emparejamiento es competencia cinética
+proporcional al kernel en vez de una heurística; porque incluye el fallo de uniones aisladas, que es
+el mecanismo dominante a tasa de dosis baja —nuestro régimen—; porque su tiempo es continuo y
+dirigido por eventos; y porque 11 parámetros contra ~200 medidas y >800 curvas es un orden de
+magnitud de disciplina de ajuste que ni nosotros ni nadie en este trío alcanza.
+
+**Inferior** en tres cosas concretas: (i) **el código publicado no implementa el modelo publicado** —
+faltan la muerte mitótica `exp(−φ·N_m)` y el arresto/apoptosis en G1 `exp(−ψ·N_{G1})`, de modo que
+`Medras-MC` da viabilidad citogenética, no supervivencia; (ii) **no hay movilidad de extremos**, lo
+que convierte σ en un parámetro efectivo que absorbe difusión, tiempo de reparación y geometría a la
+vez, y lo hace no interpretable; (iii) **no hay ciclo celular en el tiempo**, sólo escenarios de fase,
+así que no puede producir una curva de supervivencia clonogénica con exposición protraída y
+seguimiento de días sin añadirle maquinaria.
+
+### DaMaRiS
+
+**Superior** porque es el único cuya cinética de reparación está construida sobre entidades
+identificables —Ku70/80, DNA-PKcs, complejo sináptico largo y corto, limpieza de extremos, ligación—
+con constantes que se contrastan una a una contra reclutamiento y FRAP, y el único con movilidad
+subdifusiva de verdad (CTRW) en lugar de un kernel estático o una gaussiana con nombre equivocado.
+Su clasificación de la mala reunión por cromosoma, cromátida, brazo y posición es más fina que la
+nuestra, que directamente no existe. Y al vivir dentro de TOPAS no hay interfaz de fichero que
+perder: la química y la biología comparten el mismo transporte.
+
+**Inferior** porque se detiene exactamente donde empieza nuestro problema: no hay célula, no hay
+ciclo, no hay muerte, no hay supervivencia; porque su horizonte natural es 24 h y su confinamiento
+de ~168 nm hace que casi toda la interacción sea intra-traza, lo que a tasas de dosis clínicas y a
+0,15 Gy/h deja la mala reunión binaria en casi nada; porque **por defecto ignora los tiempos de
+aparición del daño**, lo que anula la protracción; porque es monohilo; y porque lleva sin commits
+desde junio de 2021. Para uso general es un excelente modelo de vía de reparación; **para nuestro
+caso es inaplicable**, y no por calidad sino por alcance.
+
+### ChronoRepair-HM
+
+**Superior** —y esto hay que decirlo con precisión, porque es poco pero es real— en el **tiempo
+biológico de la célula**: es el único de los tres que, en código, hace progresar una célula por
+G1/S/G2/M a lo largo de 312 h, admite lesiones a medida que llegan según una tasa de dosis variable
+con la ley de decaimiento correcta, evalúa puntos de control, registra la causa y el instante de la
+muerte y cuenta las mitosis completadas. También es el único con granularidad de célula individual de
+TOPAS y tope de dosis por célula, que es lo que permite comparar escenarios a dosis igualada. Y
+contiene piezas que los otros no necesitan pero que son correctas: el teselado validado de la rejilla
+temporal, las ventanas de integración separadas por punto de control, y el modo `per_misrejoin` que
+hace la letalidad independiente del número de divisiones.
+
+**Inferior**, por orden de gravedad:
+
+1. **La letalidad es un parámetro, no un mecanismo** (eje 6), y está ajustada a un solo punto (eje 9).
+2. **No existe el fallo de unión aislada** (eje 4), que es justamente el mecanismo que MEDRAS
+   identifica como dominante a nuestra tasa de dosis. Candidato número uno a error estructural
+   compensado por `q`.
+3. **No se distingue mala reunión intra- de intercromosómica** pese a llevar el `ChromosomeID`
+   (`running.py:247` lo asigna, `running.py:462-470` no lo mira), de modo que no hay espectro de
+   aberraciones ni puede haberlo.
+4. **El emparejamiento es codicioso, no competitivo**, lo que sesga a favor de la unión correcta.
+5. **El destino se decide en un instante único**, con los veredictos de los demás pasos descartados.
+6. **`'subdiffusion'` no es subdifusión**, sólo congela los extremos fijados.
+7. La rejilla termina a 312 h, por debajo de las ~367 h que harían falta para una colonia de 50
+   células, y los supervivientes llegan a ~8,5 células.
+8. Ningún test suite, y `foci_cycle` sin validar.
+
+Los puntos 1 a 4 son de **modelado** y son los caros. Los puntos 5 a 8 ya están documentados en
+`../CLAUDE.md` y en `modelo_destino_celular.md`; esta comparación no añade nada nuevo sobre ellos,
+salvo la constatación de que MEDRAS no sufre el 5 (su juicio es sobre el estado final, no sobre un
+instante) y DaMaRiS no sufre el 6.
+
+---
+
+## Qué podríamos tomar prestado
+
+Propuestas, no implementación. Ordenadas por la razón entre lo que arreglan y lo que cuestan. Todas
+deben respetar la regla del repositorio: **no estrechar la generalidad del paquete**, es decir,
+entrar como opciones con valor por defecto que reproduzca el comportamiento actual bit a bit.
+
+### P1 — Contar las malas reuniones intercromosómicas (coste: muy bajo; valor: alto)
+
+`running.py:462-470` ya tiene los dos `BeTrack` en la mano y cada uno lleva su `ChromosomeID`.
+Añadir un contador de malas reuniones con `ChromosomeID` distinto es puramente aditivo y no cambia
+ninguna física. Lo que compra: por fin se podría comprobar la cadena que `modelo_destino_celular.md`
+§5.5 dejó pendiente —si en torno a un tercio de las malas reuniones son intercromosómicas, entonces
+`q = 0,078` sobre todas equivale a `q ≈ 0,5` sobre los intercambios asimétricos, que es el único
+valor de `q` con respaldo publicado. Hoy esa cadena es indemostrable por falta de un contador.
+
+### P2 — Fallo de unión de roturas aisladas, al modo de MEDRAS (coste: bajo; valor: muy alto)
+
+Un solo parámetro nuevo, con valor por defecto 0 (comportamiento actual exacto): cuando una unión es
+*correcta* (mismo `DSBid`), con probabilidad `p_fail` se reclasifica como mala reunión. MEDRAS usa
+1 − 0,98537 ≈ 1,46 % (`misrepaircalculator.py:54`), con 13,48 % de esos eventos intercromosómicos.
+Es el cambio de mayor relación valor/coste de toda la lista, por tres razones: (i) añade la única
+ruta de letalidad que no depende de que dos DSB coincidan en el espacio, que es la que importa a
+0,15 Gy/h; (ii) rompe la degeneración de `q` —con dos mecanismos de mala reunión, uno proporcional a
+la densidad local y otro proporcional al número total de roturas, el SF deja de depender de un solo
+número; (iii) su valor **no habría que ajustarlo**, viene calibrado de MEDRAS contra rendimientos de
+aberraciones. Riesgo: ese 1,46 % está calibrado dentro de la cinética de MEDRAS, no de la nuestra, de
+modo que importarlo literalmente es una aproximación y habría que decirlo en el informe.
+
+### P3 — Emparejamiento proporcional en vez de codicioso (coste: medio; valor: medio-alto)
+
+Sustituir la heurística de «la pareja libre más probable» por el muestreo proporcional al kernel de
+`pickRepair` (`misrepaircalculator.py:90-97`). Es unas quince líneas en `RepairStandard` y elimina
+el sesgo sistemático a favor de la unión correcta. Coste real: **obliga a recalibrar `q`**, y no es
+bit-idéntico, así que exige bandera de modo. Valor: hace que σ signifique lo que dice significar.
+
+### P4 — Tomar prestado `analyzeAberrations` entero (coste: medio-alto; valor: alto)
+
+`Medras-MC` es BSD simplificada y Python puro, y `analyzeAberrations.py` es autocontenido: recibe una
+lista de uniones con (cromosoma, posición genética, lado del centrómero) y devuelve dicéntricos,
+anillos, fragmentos acéntricos y viabilidad. Lo que falta de nuestro lado es la **posición genética**:
+`BeTrack` lleva `BasePairID` pero no la longitud del cromosoma ni el lado del centrómero. Habría que
+(a) leer los tamaños de cromosoma de la cabecera SDD, que nuestro parser hoy no conserva, y (b) pasar
+`BasePairID` a fracción del cromosoma. Con eso, el criterio de letalidad pasaría de «q por mala
+reunión» a «¿hay un multicéntrico?», es decir **de un parámetro ajustado a cero parámetros
+ajustados**, liberando el único dato experimental para validar en vez de para calibrar. Es el cambio
+de mayor valor científico de la lista, y el de mayor coste. Sugerencia: como **modo alternativo** de
+catástrofe mitótica (`mitoticCatastropheMode = 'aberrations'`), no como sustitución.
+
+### P5 — Separar la unión física del aclarado del foco (coste: bajo; valor: bajo para nosotros)
+
+MEDRAS añade al tiempo de unión un tiempo de aclarado con tres tasas según la vía
+(`misrepaircalculator.py:103-141`), lo que permite comparar la misma corrida con PFGE o con γH2AX.
+`foci_cycle` ya tiene `mu_resolve`, así que para nosotros se trataría de **sacar la curva de focos
+resueltos** además de la de DSB. Valor bajo para el endpoint clonogénico, alto si alguna vez hubiera
+datos de focos de esta línea con los que validar.
+
+### P6 — Renombrar o implementar de verdad el modo `'subdiffusion'` (coste: bajo; valor: higiénico)
+
+Hoy el nombre promete un modelo que no está. O se implementa el CTRW (tiempos de espera exponenciales
+y saltos gaussianos, que es literalmente lo que hace DaMaRiS y lo que su artículo de 2018 describe en
+dos frases), o el modo se documenta como «difusión libre con extremos fijados». Lo primero son unas
+pocas decenas de líneas; lo segundo, una línea de comentario. Lo que no debe quedar es la promesa
+incumplida.
+
+### Lo que NO conviene tomar prestado
+
+- **Graduar más la complejidad.** DaMaRiS midió que en su modelo la complejidad no afecta a la mala
+  reunión [artículo, 2018], y en nuestros datos el espectro de complejidad es indistinguible entre
+  escenarios. Esfuerzo con techo bajo.
+- **La máquina de estados de proteínas de DaMaRiS.** Resuelve segundos; nuestra rejilla empieza en 1 h
+  y nuestro fenómeno dura 13 días. Sería detalle invisible.
+- **El modelo analítico de MEDRAS** (`analyticRepair`, `misrepaircalculator.py:358-376`): el propio
+  comentario del código dice que sólo vale para rayos X.
+
+---
+
+## Limitaciones de esta comparación, y lo no verificado
+
+Lo que **no** he comprobado, y por tanto no debe leerse como verificado:
+
+- **No he ejecutado nada** de MEDRAS ni de DaMaRiS, por instrucción expresa. Todas las afirmaciones
+  sobre su comportamiento son lectura de código o lectura de artículo, nunca medida. En particular, mi
+  afirmación de que el emparejamiento codicioso sesga a favor de la unión correcta frente al muestreo
+  proporcional es un **razonamiento sobre el código, no una medida**: sería comprobable en una tarde
+  instrumentando `RepairStandard`, y debería comprobarse antes de citarla como resultado.
+- **No he leído los dos repositorios enteros.** De MEDRAS he leído a fondo `misrepaircalculator.py`,
+  `medrasparser.py`, el readme y las partes de `medrasrepair.py` y `analyzeAberrations.py` relevantes
+  a los ejes; no he leído `damagegenerator/` (su generador propio de daño, que no usamos) ni
+  `plotAberrations.py`. De DaMaRiS he leído los ficheros de parámetros de los ejemplos, `DrCheckBreaks`,
+  partes de `DrDSBGun`, `DrReaderSDD`, `DrUtils` y las cabeceras de los módulos de movimiento y
+  reacción; **no he leído la implementación del CTRW ni la del modelo de reacción de Smoluchowski**,
+  así que mi descripción de su movilidad se apoya en los comentarios del `motion.txt` y en el artículo
+  de 2018.
+- **No he contado los parámetros libres de DaMaRiS.** Hay 24 constantes de tiempo en `pathwayHR.txt`,
+  pero cuántas están fijadas por una medida y cuántas son libres es algo que no he verificado.
+  La comparación de carga de calibración, por tanto, es sólida entre MEDRAS y nosotros, y **parcial**
+  frente a DaMaRiS.
+- **Del artículo de 2020 sólo he leído el resumen**, no el texto completo, porque no está en PubMed
+  Central. Lo que digo de él —ajuste secuencial mecanismo a mecanismo, papel crucial de la movilidad
+  supuesta— está en su resumen.
+- **De MEDRAS 2017 sólo he leído el resumen** (los R² y el número de experimentos). De MEDRAS 2016 he
+  leído el texto completo.
+- **No he comprobado los valores numéricos de los artículos contra las tablas originales**: las cifras
+  de φ y ψ del modelo de muerte de MEDRAS 2016 están en su Tabla 1, que no he extraído; por eso cito
+  las *formas funcionales* y no los valores.
+- **No hay figuras nuevas en este documento.** La comparación es estructural y bibliográfica, y
+  cualquier figura comparativa (por ejemplo, parámetros libres frente a medidas que los restringen)
+  exigiría cifras de DaMaRiS que, como acabo de decir, no he verificado. Preferí no dibujar lo que no
+  puedo citar.
+- **No he verificado si existen versiones más recientes de ninguno de los dos códigos** fuera de los
+  repositorios indicados, ni si MEDRAS tiene publicado en otro lugar el módulo de supervivencia que
+  falta en `Medras-MC`. El artículo de 2021 en Frontiers in Oncology, que el readme cita para
+  intrinsic radiosensitivity, RBE y tasa de dosis, **no lo he leído** y podría contener justamente
+  el tratamiento de tasa de dosis que más nos interesa [no verificado].
+
+Un sesgo que conviene declarar: la comparación se hizo leyendo primero nuestra propia documentación,
+que es inusualmente franca sobre sus defectos. Los otros dos modelos se han juzgado por su código y
+sus artículos, no por una lista equivalente de defectos conocidos escrita por sus autores. **Eso
+favorece artificialmente a MEDRAS y a DaMaRiS**: de ellos sólo se ven los defectos que un lector
+externo detecta en unas horas, y de nosotros se ven todos los que meses de instrumentación han sacado
+a la luz. Dos de los hallazgos de esta comparación —que el código de MEDRAS no implementa las rutas
+de muerte de su artículo, y que DaMaRiS ignora por defecto los tiempos del SDD— son precisamente de
+ese tipo, y sugieren que la lista completa de los suyos sería también más larga de lo que aquí
+aparece.
+
+---
+
+## Bibliografía
+
+DOIs resueltos vía doi.org y PubMed; las correspondencias se comprobaron una a una, no se dieron por
+supuestas. Los artículos de MEDRAS 2016 y DaMaRiS 2018 se consultaron en texto completo a través de
+PubMed Central; los demás, por resumen y metadatos de PubMed.
+
+**MEDRAS**
+
+1. McMahon SJ, Schuemann J, Paganetti H, Prise KM. *Mechanistic Modelling of DNA Repair and Cellular
+   Survival Following Radiation-Induced DNA Damage.* Scientific Reports 2016;6:33290.
+   [10.1038/srep33290](https://doi.org/10.1038/srep33290) · PMID 27624453 · PMC5022028
+2. McMahon SJ, McNamara AL, Schuemann J, Paganetti H, Prise KM. *A general mechanistic model enables
+   predictions of the biological effectiveness of different qualities of radiation.* Scientific
+   Reports 2017;7:10790. [10.1038/s41598-017-10820-1](https://doi.org/10.1038/s41598-017-10820-1) ·
+   PMID 28883414 · PMC5589818
+3. Código: `Medras-MC`, <https://github.com/sjmcmahon/Medras-MC>, commit `0e51be7` (2025-12-02).
+   Licencia BSD simplificada. El readme cita además McMahon & Prise, *Frontiers in Oncology*
+   2021;11:689112, [10.3389/fonc.2021.689112](https://doi.org/10.3389/fonc.2021.689112) (no leído).
+
+**DaMaRiS**
+
+4. Henthorn NT, Warmenhoven JW, Sotiropoulos M, Mackay RI, Kirkby NF, Kirkby KJ, Merchant MJ.
+   *In Silico Non-Homologous End Joining Following Ion Induced DNA Double Strand Breaks Predicts That
+   Repair Fidelity Depends on Break Density.* Scientific Reports 2018;8:2654.
+   [10.1038/s41598-018-21111-8](https://doi.org/10.1038/s41598-018-21111-8) · PMID 29422642 ·
+   PMC5805743
+5. Ingram SP, Warmenhoven JW, Henthorn NT, Smith EAK, Chadwick AL, Burnet NG, Mackay RI, Kirkby NF,
+   Kirkby KJ, Merchant MJ. *Mechanistic modelling supports entwined rather than exclusively
+   competitive DNA double-strand break repair pathway.* Scientific Reports 2019;9:6359.
+   [10.1038/s41598-019-42901-8](https://doi.org/10.1038/s41598-019-42901-8) · PMID 31015540 ·
+   PMC6478946
+6. Warmenhoven JW, Henthorn NT, Ingram SP, Chadwick AL, Sotiropoulos M, Korabel N, Fedotov S,
+   Mackay RI, Kirkby KJ, Merchant MJ. *Insights into the non-homologous end joining pathway and
+   double strand break end mobility provided by mechanistic in silico modelling.* DNA Repair
+   2020;85:102743. [10.1016/j.dnarep.2019.102743](https://doi.org/10.1016/j.dnarep.2019.102743) ·
+   PMID 31759308
+7. Código: `damaris_topas-nbio`,
+   <https://gitlab.com/PRECISE-RT/releases/damaris_topas-nbio>, commit `cefdda7` (2021-06-25).
+   Extensión de TOPAS-nBio, bajo la licencia de éstas.
+
+**Formato de intercambio**
+
+8. Schuemann J, McNamara AL, Warmenhoven JW, et al. (55 autores). *A new Standard DNA Damage (SDD)
+   data format.* Radiation Research 2019;191(1):76. [10.1667/RR15209.1](https://doi.org/10.1667/RR15209.1)
+   · PMID 30407901 · PMC6407706. Citado aquí por ser el formato común a los tres modelos; **no leído
+   para este trabajo**.
+
+**Nuestro modelo**
+
+9. `../CLAUDE.md` — descripción autorizada de la implementación, defectos conocidos y parámetros
+   inertes.
+10. [`modelo_destino_celular.md`](modelo_destino_celular.md) — modelo de destino celular, sus
+    problemas abiertos y los valores de literatura con referencias.
+11. [`resultados_I125_nanoparticulas.md`](resultados_I125_nanoparticulas.md) — resultados y la
+    evidencia que los respalda.

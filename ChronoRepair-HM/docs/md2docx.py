@@ -33,7 +33,12 @@ def _img(src, alt=''):
             % (b64, H.escape(alt, quote=True), W, Hh))
 
 
-src = open('docs/resultados_I125_nanoparticulas.md', encoding='utf-8').read()
+# Fichero de entrada: por defecto el informe de resultados, para no cambiar el comando documentado
+# arriba. Un argumento opcional permite convertir otro markdown de docs/, p. ej.
+#     ../venv/bin/python docs/md2docx.py docs/comparativa_chronorepair_medras_damaris.md
+# El HTML intermedio sale siempre en docs/_informe.html; el .docx se obtiene con soffice igual.
+SRC = sys.argv[1] if len(sys.argv) > 1 else 'docs/resultados_I125_nanoparticulas.md'
+src = open(SRC, encoding='utf-8').read()
 lines = src.split('\n')
 
 def inline(t):
