@@ -284,11 +284,16 @@ reproducen §4 exactamente**, lo que vale de control de regresión:
 
 | escenario | SF | malas reuniones | intercromosómicas | f |
 |---|---|---|---|---|
-| control | 0,5550 | 8,03 | 0,72 | 0,090 |
-| cell1 disperso | 0,5813 | 7,31 | 0,52 | 0,072 |
-| cell1 agregado | 0,5763 | 7,92 | 0,70 | 0,089 |
-| cell5 disperso | 0,5375 | 8,02 | 0,72 | 0,090 |
-| cell5 agregado | 0,5537 | 8,15 | 0,74 | 0,091 |
+| control | 0,5550 ± 0,0239 | 8,03 ± 0,39 | 0,72 ± 0,07 | 0,090 ± 0,009 |
+| cell1 disperso | 0,5813 ± 0,0197 | 7,31 ± 0,37 | **0,52 ± 0,06** | 0,072 ± 0,008 |
+| cell1 agregado | 0,5763 ± 0,0239 | 7,92 ± 0,33 | 0,71 ± 0,07 | 0,089 ± 0,009 |
+| cell5 disperso | 0,5375 ± 0,0237 | 8,02 ± 0,33 | 0,72 ± 0,07 | 0,090 ± 0,009 |
+| cell5 agregado | 0,5537 ± 0,0188 | 8,15 ± 0,35 | 0,75 ± 0,07 | 0,091 ± 0,009 |
+
+Todas las EEM salen de la descomposición de §4, aplicada ahora también a las malas reuniones; la
+de `f` usa el estimador de razón, algo conservador. Los cinco puntos se relanzaron el 2026-12-24
+con el CSV por célula, y **reprodujeron exactamente** las corridas anteriores (semilla fija), lo
+que vuelve a servir de control de regresión.
 
 **La agregación no produce exceso**: agregado queda por encima de disperso en `cell1` y empatado
 en `cell5`, sin patrón, igual que pasaba con la SF. El único escenario que se desvía, `cell1
@@ -296,14 +301,27 @@ disperso`, se desvía **coherentemente en los dos observables** —menos malas r
 supervivencia—: es una sola fluctuación del muestreo de esas 80 células, no dos, porque en este
 modelo la SF y las malas reuniones están ligadas.
 
-> No se da σ para `f`. Cuando se corrieron estos puntos el script guardaba las malas reuniones
-> sólo como media agregada, no por célula, así que su varianza no se podía descomponer como la de
-> la SF en §4. El error binomial sobre los ~5800 sucesos daría ±0,004, pero subestimaría por el
-> mismo motivo: ignora la agrupación por célula.
->
-> Desde el 2026-12-24 el script escribe `chronorepair_misrejoins_*.csv` por célula y repetición e
-> imprime la EEM de las tres cantidades, y `docs/sf_error.py` trae `misrejoins_con_error()`.
-> Relanzar los cinco puntos pondría σ a esta tabla.
+#### El único punto que no sale limpio
+
+**`cell1 disperso` queda a 2,0 σ por debajo del control en intercromosómicas** (0,52 frente a
+0,72), y a 1,5 σ en `f`. Es la única comparación de las dieciséis —cuatro escenarios × cuatro
+cantidades— que pasa de 1,5 σ, y conviene mirarla antes de darla por ruido.
+
+Tres cosas dicen que lo es:
+
+1. **Una de dieciséis a 2 σ es lo esperable por azar**: el número esperado de comparaciones por
+   encima de 2 σ es 16 × 0,045 ≈ 0,7.
+2. **El signo va al revés de cualquier mecanismo.** Hay *menos* intercambios con nanopartículas
+   que sin ellas. Para que esto fuera real haría falta que el oro *protegiera* la geometría del
+   daño, que no es un mecanismo propuesto por nadie.
+3. **No es monótono ni coherente.** `cell5 disperso`, con cinco veces más oro, da una diferencia
+   de exactamente 0,005 (0,05 σ). Si el efecto fuera real, la concentración alta tendría que
+   mostrarlo más, no menos.
+
+Y es la misma fluctuación que ya se veía en la SF: ese escenario tiene menos malas reuniones y más
+supervivencia a la vez, porque en este modelo las dos cosas están ligadas. No son dos indicios,
+es uno. **La conclusión no cambia, pero queda escrito que ese punto es el menos limpio de los
+cinco.**
 
 **El nulo alcanza por tanto a la estructura espacial del daño, no sólo a su cantidad y
 complejidad.** Esto es lo que hace que aplicar ChronoDNARepair no sea redundante con la figura 3:

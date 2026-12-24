@@ -257,11 +257,14 @@ zero, which is why its misrejoins are not tabulated per scenario. In short: amou
 come from the damage figures with no repair model at all, spatial arrangement from both models,
 the chromosome breakdown from `standard` alone.
 
-Those five runs carry no sigma on f, because at the time the script kept misrejoins
-only as an aggregate mean. Since 2026-12-24 it writes `chronorepair_misrejoins_*.csv` per cell and
-per repeat and prints the SEM of total, interchromosomal and f (f by a ratio estimator, which
-admits cells with no misrejoin at all); `docs/sf_error.py` reads it back with
-`misrejoins_con_error()`. Re-running the five points would put error bars on them.
+The five points were re-run on 2026-12-24 with per-cell output
+(`chronorepair_misrejoins_*.csv`, read back by `misrejoins_con_error()` in `docs/sf_error.py`),
+reproducing the earlier runs exactly, so they now carry errors: control 8.03 +- 0.39 misrejoins,
+0.72 +- 0.07 interchromosomal, f 0.090 +- 0.009 (f by a ratio estimator, which admits cells with
+no misrejoin at all). One comparison of sixteen exceeds 1.5 sigma: `cell1` dispersed sits 2.0
+sigma BELOW the control in interchromosomal misrejoins. Treat it as noise -- ~0.7 of sixteen are
+expected past 2 sigma, the sign is backwards for any AuNP mechanism, and `cell5` dispersed with
+five times the gold differs by 0.05 sigma -- but it is the least clean of the five.
 
 Caution with sample size: two 6-cell runs gave f = 0.000 exactly in both models. For `standard` that
 was wrong and for `foci_cycle` right, with no way to tell them apart at that size. Do not measure
