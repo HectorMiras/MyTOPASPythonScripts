@@ -192,6 +192,35 @@ and after). Remaining oddity, not fixed: `RepairThroughFoci` sets `repairPathway
 string where `RepairThroughCycle` uses the integer constant. Inert, because `foci_nocycle` never
 branches on the pathway.
 
+## What the misrejoins actually are
+
+`RunManager._RegisterMisrepair` counts every union of ends from different DSB as a misrejoin, and now
+also splits them by chromosome: `nInterChromosomeMisrepair` for ends on different chromosomes and
+`nUnknownChromosomeMisrepair` for pairs where at least one end carries no `ChromosomeID` (the
+property has no default, so a driver that never assigns it would otherwise make every misrejoin look
+intra-chromosomal). `CustomSimulator.RunSingleCell` returns both as `misrepair_interchromosome` and
+`misrepair_unknownchromosome` alongside `misrepair_total`, and the stats summary prints the fraction
+and the dicentric yield it implies. Both counters are **purely additive**: no random number is drawn
+and nothing branches on them, verified by running 6 cells with identical seeds from the previous
+commit — the two summaries are identical line by line apart from the new block.
+
+**Measured with `standard`, 20 cells, 185 misrejoins: only 7.0% join ends from different
+chromosomes** (0.65 per cell, f = 0.070 +- 0.019). Instrumenting one cell shows why: the misrejoins
+pair *neighbouring* DSB on the same chromosome, with consecutive break ids, a median genomic
+separation below 0.001 Mbp and spatial distances of 23-620 nm, each pair appearing twice as the two
+reciprocal junctions. That is an interstitial deletion, not an exchange. With sigma = 0.25 um and
+~0.24 um of diffusion over the whole run, pairing only reaches immediate neighbours, and TOPAS's
+nuclear geometry puts those on the same chromosome.
+
+Two things follow. The implied dicentric yield is 0.16 +- 0.045 per cell against a published
+0.35-0.70 at this dose and protraction, so the model has a factor 2-4 **too few** exchanges, not too
+many. And `p_lethal_misrepair` is not a probability that an exchange is lethal: 93% of what it acts
+on are small interstitial deletions. See `docs/comparativa_chronorepair_medras_damaris.md` for the
+sources and for what would close the gap.
+
+Caution with sample size: two 6-cell runs gave f = 0.000 exactly, which is consistent with 0.07 and
+looks like a structural zero. Do not measure this with fewer than a few hundred misrejoins.
+
 ## What counts as a colony
 
 The assay scores colonies of >= 50 cells, which at the measured 65 h doubling time needs

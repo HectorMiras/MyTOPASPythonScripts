@@ -456,6 +456,36 @@ R.append(f"Completed divisions per cell: mean {_mitoses.mean():.2f}, max {int(_m
 _pending = np.array([r.get('lethal_misrepair_pending', 0) for r in results], dtype=float)
 _alive_pending = sum(1 for r in results if r['surviving'] and r.get('lethal_misrepair_pending', 0) > 0)
 R.append(f"Alive at the end but carrying a lethal misrejoin: {_alive_pending} of {len(results)}")
+# How the misrejoins split by chromosome, and what that implies for a quantity the literature has
+# measured for sixty years. The model calls every union of ends from different DSB a misrejoin
+# without looking at where they came from, but ONLY an exchange between different chromosomes can
+# form a dicentric, so this split is what makes the model comparable with published cytogenetic
+# yields. See docs/comparativa_chronorepair_medras_damaris.md, section P0, for the target and for
+# the two conversion steps spelt out. -- HM
+_mis_tot = np.array([r.get('misrepair_total', 0) for r in results], dtype=float)
+_mis_inter = np.array([r.get('misrepair_interchromosome', 0) for r in results], dtype=float)
+_mis_unk = int(sum(r.get('misrepair_unknownchromosome', 0) for r in results))
+if _mis_tot.sum() > 0:
+    _f = _mis_inter.sum() / _mis_tot.sum()
+    R.append(f"Misrejoins per cell: {_mis_tot.mean():.2f} total, {_mis_inter.mean():.2f} between "
+             f"different chromosomes (fraction f = {_f:.3f})")
+    # Two junctions make one complete exchange (the dicentric and its acentric fragment), and about
+    # half of interchromosomal exchanges are asymmetric, i.e. dicentric rather than translocation
+    # (Loucas et al. 2004, doi 10.1667/rr3245: the ratio of simple translocations to simple
+    # dicentrics is near unity in acute exposures).
+    _dic = _mis_inter.mean() / 2.0 * 0.5
+    R.append(f"  implied dicentrics per cell: {_dic:.2f} (= interchromosomal / 2 x 0.5)")
+    R.append(f"  published target at {cfg.maximumDose:g} Gy over {irradiationTime/3600:g} h: ~0.35-0.70 "
+             f"dicentrics+rings per cell, from the linear-quadratic coefficients of Vinnikov & "
+             f"Maznyk 2013 (doi 10.1093/rpd/ncs200) with the quadratic term reduced for protraction")
+    R.append("  CAVEAT. Those coefficients are for human peripheral lymphocytes, normal 46-chromosome")
+    R.append("  karyotype; this line is aneuploid. Dicentrics are scored at the first mitosis after")
+    R.append("  exposure, whereas the count above is cumulative over the whole run. The factor 2 per")
+    R.append("  exchange is the textbook approximation, not a reconstructed karyotype. Treat the")
+    R.append("  comparison as an order of magnitude between different cell types, not an equality.")
+if _mis_unk:
+    R.append(f"  WARNING: {_mis_unk} misrejoins had no chromosome ID on at least one end and are in "
+             f"NEITHER count above; the fraction f is computed over the rest")
 # The core's cause strings name cytological modalities the model does not actually simulate. The
 # report prints what the mechanism IS, so a reader does not take "MitoticCatastrophe: 100%" as a
 # claim about how the cells die. Only the report is relabelled; the core strings and the CSVs keep

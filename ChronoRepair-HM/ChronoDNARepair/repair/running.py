@@ -218,6 +218,12 @@ class RunManager:
         self.nLethalMisrepair = 0
         self.damageHistory = []
         self.nCompletedMitoses = 0
+        # How the misrejoins split by chromosome. Only an exchange between DIFFERENT chromosomes can
+        # form a dicentric, which is what published cytogenetic yields count, so the two cases are
+        # kept apart. Purely additive: nothing branches on these, so a run is bit-identical with and
+        # without them. -- HM
+        self.nInterChromosomeMisrepair = 0
+        self.nUnknownChromosomeMisrepair = 0
 
     def InitializeNewRun(self):
         self.betracks = []
@@ -329,6 +335,9 @@ class RunManager:
             self.chromosomeAberrations = []
             # How many of those misrejoins were drawn as lethal, in 'per_misrejoin' mode. -- HM
             self.nLethalMisrepair = 0
+            # How they split by chromosome; see the comment in __init__. -- HM
+            self.nInterChromosomeMisrepair = 0
+            self.nUnknownChromosomeMisrepair = 0
             # (time, numDSB) for the checkpoint integration window. -- HM
             self.damageHistory = []
             # Divisions the cell actually completed, i.e. M -> G1 transitions. -- HM
@@ -487,6 +496,22 @@ class RunManager:
         'per_mitosis' mode nothing is drawn here, so the random stream is untouched. -- HM
         """
         self.misrepairedlist.append([betrackA, betrackB])
+        # Classify the misrejoin by chromosome, before anything else, so the count is kept whatever
+        # the cell model is. Published dicentric yields count exchanges between different
+        # chromosomes, and this model otherwise calls every union of ends from different DSB a
+        # misrejoin without looking at where they came from.
+        #
+        # DamageTrack.ChromosomeID has no default, so reading it on a track that never had one
+        # raises AttributeError; getattr with a default turns that into None. A driver that never
+        # assigns it would otherwise make every misrejoin look intra-chromosomal, which is the kind
+        # of silent miscount this package has been bitten by before, so those pairs are counted
+        # apart instead. -- HM
+        chrA = getattr(betrackA, 'ChromosomeID', None)
+        chrB = getattr(betrackB, 'ChromosomeID', None)
+        if chrA is None or chrB is None:
+            self.nUnknownChromosomeMisrepair += 1
+        elif chrA != chrB:
+            self.nInterChromosomeMisrepair += 1
         # getattr: with cellmodel 'none' there is no self.cell at all, and an older pars dict has no
         # mitoticCatastropheMode. Both must keep working.
         cell = getattr(self, 'cell', None)

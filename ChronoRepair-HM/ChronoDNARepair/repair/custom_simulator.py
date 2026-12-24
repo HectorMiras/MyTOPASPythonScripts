@@ -315,6 +315,12 @@ class CustomSimulator(BaseSimulator):
             # its next mitosis, possibly after the last time point. -- HM
             'completed_mitoses': int(getattr(self.runManager, 'nCompletedMitoses', 0)),
             'lethal_misrepair_pending': int(getattr(self.runManager, 'nLethalMisrepair', 0)),
+            # How the cell's misrejoins split by chromosome. Only exchanges between different
+            # chromosomes can form a dicentric, so this is the quantity that can be put against
+            # published cytogenetic yields; see docs/comparativa_chronorepair_medras_damaris.md. -- HM
+            'misrepair_total': int(len(getattr(self.runManager, 'misrepairedlist', []))),
+            'misrepair_interchromosome': int(getattr(self.runManager, 'nInterChromosomeMisrepair', 0)),
+            'misrepair_unknownchromosome': int(getattr(self.runManager, 'nUnknownChromosomeMisrepair', 0)),
         }
 
     def Run(self, nCells, rereadDamageForNewRuns=True, basepath=None, maxDose=-1, version='2.0', verbose=1, getVideo=False,
