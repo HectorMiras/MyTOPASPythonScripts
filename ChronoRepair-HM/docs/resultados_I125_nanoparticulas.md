@@ -425,12 +425,86 @@ efecto de dosis. Los puntos de dosis baja, con SF ~0,9, son los que menos discri
 recortar semanas, conviene recortar por ese extremo.
 
 El decaimiento regala además un brazo que no cuesta nada: **misma dosis, distinta tasa**, alargando
-la exposición para compensar (33 h en la semana 4, 46 h en la 8, 64 h en la 12, para los mismos
-3,55 Gy). Eso prueba la **cronología** del modelo, que es su premisa entera y que un punto único no
-puede contrastar en absoluto.
+la exposición para compensar. Prueba la **cronología** del modelo, que es su premisa entera y que un
+punto único no puede contrastar en absoluto, y **discrimina más que esta curva de dosis**. Está
+desarrollado y simulado en §11; si del experimento sólo pudiera pedirse una cosa, sería ese brazo.
 
 ### Lo que esta predicción no depende de
 
 Es **robusta a la propuesta C** del modelo de destino celular: la retención no se dispararía en
 ningún punto de la serie, porque el instante decisivo cae a 54-66 h con 0-2 DSB y el umbral de
 arresto es 15. Véase `modelo_destino_celular.md`, reevaluación de la propuesta C.
+
+---
+
+## 11. El brazo que de verdad discrimina: misma dosis, distinta tasa (2026-12-24)
+
+El calendario de decaimiento regala un segundo brazo que no cuesta fuentes ni semanas de más:
+**alargar la exposición para compensar la pérdida de actividad**, de modo que la dosis entregada
+sigue siendo 3,55 Gy pero a una tasa cada vez menor. Es el brazo que prueba la **cronología** del
+modelo, que es su premisa entera y que un punto único no puede contrastar en absoluto.
+
+| semana | exposición | tasa relativa | SF predicho | malas reuniones | intercromosómicas |
+|---|---|---|---|---|---|
+| 0 | 24,0 h | 1,00× | 0,5550 ± 0,0380 | 8,03 | 0,72 |
+| 4 | 33,3 h | 0,72× | 0,5650 ± 0,0624 | 7,71 | 0,64 |
+| 8 | 46,1 h | 0,52× | 0,5912 ± 0,0548 | 7,70 | 0,51 |
+| 12 | 63,9 h | 0,38× | 0,5950 ± 0,0554 | 7,32 | 0,40 |
+| 16 | 88,5 h | 0,27× | 0,6038 ± 0,0573 | 6,92 | 0,41 |
+
+Se corre variando **únicamente** `irradiation_time_h`; el script deriva la tasa inicial de la dosis
+entregada y el tiempo de exposición, así que la dosis leída queda clavada en 3,527 Gy en los cinco
+puntos.
+
+### El modelo sí tiene efecto de tasa, y vive entero en el 9 %
+
+**+8,6 % de supervivencia al bajar la tasa 3,7 veces** (0,5550 → 0,6025, 2.2 σ). Pero el reparto
+es lo informativo: las malas reuniones totales bajan un 13,8 %, mientras que **las intercromosómicas
+bajan un 43 %** (0,72 → 0,41) y la propia fracción `f` cae de 0,090 a 0,059.
+
+Es exactamente la estructura que predice lo medido en §3 y §10. La mayoría intra-track se forma
+entre roturas del **mismo recorrido de partícula**, que llegan juntas se entregue la dosis deprisa o
+despacio, y por eso es insensible a la tasa. La minoría inter-track, que es la que cruza cromosomas,
+exige **coincidencia temporal** entre dos recorridos distintos, y se desploma al estirar la
+exposición. **Todo el efecto de tasa del modelo procede del 9 % de intercambios.**
+
+### Por qué esto discrimina más que la curva de dosis
+
+La curva de dosis de §10 sale recta, pero una recta es también lo que la protracción de 24 h produce
+por sí sola, así que su forma informa poco. Este brazo no tiene ese problema: **mide la mezcla de
+lesiones**, que es justo lo que §3 identificó como el defecto del modelo.
+
+- **Si el experimento da un efecto de tasa parecido al +9 % predicho**, la mezcla intra/inter-track
+  del modelo es aproximadamente la correcta, y el déficit de dicéntricos de un factor 2-4 tendría
+  que explicarse de otro modo.
+- **Si da un efecto de tasa bastante mayor**, en la célula real pesa mucho más el componente
+  inter-track del que el modelo produce. Esa es la misma conclusión a la que llega el déficit de
+  intercambios de §3, **por una vía experimental completamente independiente**, y convertiría dos
+  indicios separados en un diagnóstico.
+
+Que dos observables distintos —rendimiento de dicéntricos y sensibilidad a la tasa de dosis— apunten
+al mismo parámetro del modelo es lo que hace falta para que un ajuste deje de ser un ajuste.
+
+### Control del factor de confusión, y una expectativa mía que falló
+
+Con la rejilla fija en 312 h, una exposición de 88,5 h deja 223 h posteriores en vez de 288, lo que
+podría recortar las divisiones por sí solo. **Comprobado y descartado**: repitiendo los extremos con
+la rejilla alargada a 377 h, que conserva 288 h posteriores en ambos, el efecto pasa de +0,0488 a
++0,0475. La diferencia es 0,0013, despreciable. (El control confirma de paso que la supervivencia
+está decidida mucho antes de 312 h: alargar la rejilla deja el SF de 24 h idéntico a cuatro
+decimales, 0,5550, y sólo sube las divisiones de 1,85 a 2,23.)
+
+Anotado porque es un error de previsión, no de cálculo: yo esperaba que **las divisiones bajaran**
+al recortar la ventana posterior, y suben (1,85 → 2,21). La razón es que la variable no es
+independiente: las células que no se dividen son esencialmente las muertas, así que al subir la
+supervivencia suben las divisiones. El factor de confusión existe, pero queda tapado por el efecto
+que pretendía confundir.
+
+### Aviso de potencia estadística
+
+El efecto predicho, +0,05 de SF sobre 0,55, está a 2.2 σ **con 800 células simuladas por punto**.
+Un experimento tiene que resolver una diferencia de ese tamaño para pronunciarse, y las barras del
+modelo ya son de ±0,04-0,06 entre repeticiones. Conviene dimensionar el número de placas por punto
+contra esa cifra antes de empezar, y concentrar el esfuerzo en los **extremos** del brazo —24 h y la
+exposición más larga que el calendario permita—, que es donde la señal es mayor, en vez de repartirlo
+entre puntos intermedios.
