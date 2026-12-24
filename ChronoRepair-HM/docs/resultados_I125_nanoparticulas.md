@@ -92,6 +92,64 @@ letal en el segundo modelo. Usar la `q` de uno con el otro mueve la supervivenci
 > Con una sola dosis, el ajuste no puede distinguir acertar por las razones correctas de compensar
 > un error estructural. Más de una dosis sí lo haría.
 
+### Qué es `q` en realidad: deleciones pequeñas, no intercambios
+
+*Añadido el 2026-12-24, tras medir la fracción intercromosómica de las malas reuniones.*
+
+Leído literalmente, `q` es la probabilidad de que **una** mala reunión, por sí sola, le cueste a la
+célula su capacidad reproductiva. Al ajustarlo se daba por supuesto qué lesión es ésa: mala reunión
+= extremos equivocados unidos = **intercambio cromosómico**, es decir dicéntrico, anillo o
+translocación. Y un dicéntrico mata de forma limpia: dos centrómeros tiran del cromosoma hacia los
+dos polos en anafase, se forma un puente y la división se rompe o se bloquea. Eso sí es muerte
+reproductiva, con mecanismo.
+
+**No es lo que el modelo produce.** Contando las malas reuniones por cromosoma sobre 800 células con
+`standard` (~6 400 eventos), sólo el **9,0 %** une extremos de cromosomas distintos: f = 0,0897 ±
+0,0037, o 0,72 intercambios por célula. Las otras nueve de cada diez emparejan **roturas vecinas del
+mismo cromosoma**, con identificadores de rotura consecutivos, separación genómica de mediana por
+debajo de una kilobase y distancias de 23 a 620 nm, y cada par aparece dos veces, que son las dos
+uniones recíprocas. Eso no es un intercambio: es una **deleción intersticial** del fragmento que
+queda entre las dos roturas, casi siempre diminuto. Una deleción submegabase no tiene ningún
+mecanismo por el que impedir una mitosis; es sobrevivible salvo que caiga sobre algo esencial, y eso
+es un suceso raro, no de probabilidad 0,074.
+
+La causa es estructural, no un fallo: con σ = 0,25 µm y ~0,24 µm de desplazamiento difusivo en toda
+la corrida, el emparejamiento sólo alcanza al vecino inmediato, y la geometría nuclear de TOPAS, que
+coloca los cromosomas en territorios, pone a ese vecino en el mismo cromosoma.
+
+**Lo llamativo aparece al hacer la cuenta.** La letalidad que el modelo produce es
+`p = 1-(1-0,0741)^8,03 = 0,461`, coherente con el SF medido. Repartida **sólo entre los 0,72
+intercambios intercromosómicos**, sale **0,576 de letalidad por intercambio** — un número
+mecanísticamente razonable: un dicéntrico es casi siempre letal, pero no siempre, y cerca de la
+mitad de los intercambios son translocaciones recíprocas, que son viables. Es decir que **el ajuste
+de `q` está dando, por una ruta equivocada, aproximadamente la letalidad correcta**: reparte sobre
+ocho lesiones mayormente inocuas una mortalidad que pertenece a 0,72, y la aritmética de
+`1-(1-q)^M` hace que el total cuadre.
+
+De ahí salen dos lecturas opuestas, y hay que quedarse con las dos:
+
+- **El modelo no está roto, está mal etiquetado.** Reproduce el control y responde de forma sensata
+  a cambios en la cantidad de daño, porque las malas reuniones escalan con las DSB tanto si son
+  deleciones como si son intercambios. Nada de lo dicho en §4 sobre las diferencias entre escenarios
+  cambia: esas comparaciones son a dosis igualada y con `q` congelada, y no dependen de cómo se
+  llame la lesión.
+- **La coincidencia sólo aguanta mientras el cociente intercambios/deleciones no cambie**, y ese
+  cociente depende de σ, de la difusión, de la densidad local de daño y de la geometría nuclear
+  — precisamente lo que cambia al cambiar de dosis, de tasa de dosis o de línea celular. **Por eso
+  `q` no es transferible**: no porque esté mal ajustada, sino porque lo que ajusta no es una
+  propiedad de las lesiones, sino de la mezcla.
+
+Hay además un déficit citogenético que esto deja medido: los 0,72 intercambios por célula implican
+**0,180 ± 0,007 dicéntricos**, frente a los ~0,35-0,70 por célula que los coeficientes publicados dan
+a esta dosis y protracción. Un factor 1,9-3,9 **de menos**, no de más. Y da una predicción con filo:
+si se implementara el fallo de unión de roturas aisladas y los dicéntricos subieran a esa banda, con
+una letalidad por intercambio de 0,58 el extremo bajo (0,35) reproduce el control casi clavado
+(SF = 0,548) y el alto (0,70) lo hunde a 0,30. **El extremo bajo de la banda publicada es compatible
+con el control sin reajustar nada; el alto no.** Se comprueba sin tocar `q`.
+
+El detalle, las fuentes de los coeficientes y lo que haría falta para cerrar el hueco están en
+[`comparativa_chronorepair_medras_damaris.md`](comparativa_chronorepair_medras_damaris.md).
+
 ---
 
 ## 4. Supervivencia por escenario
@@ -233,6 +291,13 @@ células** (es una cota superior: las muertas aportan algo, así que la cifra re
 Muy lejos de las 50 que hace falta contar. **«Vivo al final» es una extrapolación de alrededor de
 una duplicación, no un recuento de colonias.**
 
+**La lesión letal no es la que el nombre dice.** El 91 % de las malas reuniones sobre las que actúa
+`q` son deleciones intersticiales submegabase, no intercambios cromosómicos, y el modelo produce un
+factor 1,9-3,9 menos dicéntricos de los que la citogenética publicada da a esta dosis. No afecta a
+las comparaciones entre escenarios de §4, que son a dosis igualada y con `q` congelada, pero impide
+transferir `q` a otra dosis, otra tasa de dosis u otra línea celular. Véase §3, «Qué es `q` en
+realidad».
+
 **No hay ruta de muerte en interfase.** Con G1/S apagado, morir exige llegar al control G2/M. La
 apoptosis independiente de p53 y la muerte por error de replicación no están representadas, y una
 célula que no cicla no puede morir. La ruta por daño existe (los umbrales de G2/M) pero es casi
@@ -280,9 +345,8 @@ Para reproducir, desde `ChronoRepair-HM/examples/`:
 # foci_cycle: el INI vigente ya lleva esta calibración
 ../../venv/bin/python I125_cellsnp_exposure.py I125_cellsnp_exposure.ini
 
-# standard: cambiar en el INI
-#   dsb = standard
-#   misrejoins_at_half_lethality = 9.0
+# standard: configuración propia desde 2026-12-24
+../../venv/bin/python I125_cellsnp_exposure.py I125_cellsnp_exposure_standard.ini
 ```
 
 En cada corrida se cambió únicamente `damage_path` y `output_subdir`. Todo lo demás, `q` incluida,

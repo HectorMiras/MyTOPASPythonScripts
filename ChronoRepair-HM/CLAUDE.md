@@ -12,6 +12,11 @@ There is no build, lint or test suite for this package. Scripts run directly wit
 
 `I125_cellsnp_exposure.py` holds no parameters of its own: they all come from an INI file, whose name is a **required** argument (there is no default, so a run is always tied to a named configuration).
 
+Two calibrated configurations live in `examples/`, against the same control point and differing only
+in the DSB model and the `q` it demands: `I125_cellsnp_exposure.ini` (`foci_cycle`, M_half = 2.3) and
+`I125_cellsnp_exposure_standard.ini` (`standard`, M_half = 9.0). `standard` is the one any published
+result here rests on.
+
 ```bash
 ../venv/bin/python examples/I125_cellsnp_exposure.py I125_cellsnp_exposure.ini
 ```
@@ -160,8 +165,9 @@ not validated**: one 80-cell run each is all the evidence there is.
 | `foci_nocycle` | 0.6875 | 2.36 | 25 MC |
 | `foci_cycle` | 0.7750 | 2.81 | 9 MC + 9 apoptosis |
 
-`foci_cycle` has since been calibrated against the same control point in
-`examples/I125_cellsnp_exposure_focicycle.ini`: `misrejoins_at_half_lethality = 2.3` (q = 0.2602)
+`foci_cycle` has since been calibrated against the same control point, and **is what
+`examples/I125_cellsnp_exposure.ini` now configures**: `misrejoins_at_half_lethality = 2.3`
+(q = 0.2602)
 gives SF = 0.5625 +- 0.0306, 0.26 sigma from 0.56. **q is not transferable between the models**:
 `standard` pairs break ends geometrically and carries a median of 8 misrejoins at the decisive step,
 `foci_cycle` draws misrepair from `pMisrepair * complexity/2` and carries 2, so each one has to be
@@ -227,7 +233,7 @@ chromosome that makes MEDRAS's version produce dicentrics.
 
 Two things follow. The implied dicentric yield is 0.180 +- 0.007 per cell against a published
 0.35-0.70 at this dose and protraction, so the model has a factor 2-4 **too few** exchanges, not too
-many. And `p_lethal_misrepair` is not a probability that an exchange is lethal: 93% of what it acts
+many. And `p_lethal_misrepair` is not a probability that an exchange is lethal: 91% of what it acts
 on are small interstitial deletions. See `docs/comparativa_chronorepair_medras_damaris.md` for the
 sources and for what would close the gap.
 

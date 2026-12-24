@@ -782,7 +782,7 @@ con sus cromosomas, sus identificadores de rotura, su distancia espacial y su se
 El mecanismo es estructural. Con σ = 0,25 µm y un desplazamiento difusivo de ~0,24 µm en toda la
 corrida, el emparejamiento sólo alcanza a los vecinos inmediatos; y como el daño viene de la geometría
 nuclear de TOPAS, que coloca los cromosomas en territorios, el vecino inmediato de una rotura está
-casi siempre en su mismo cromosoma. De ahí el 93 %: **la lesión dominante del modelo es la deleción
+casi siempre en su mismo cromosoma. De ahí el 91 %: **la lesión dominante del modelo es la deleción
 intersticial pequeña, y los intercambios intercromosómicos son el 7 % residual.**
 
 #### Tres consecuencias
@@ -800,7 +800,7 @@ intersticial pequeña, y los intercambios intercromosómicos son el 7 % residual
    justo del tamaño que ese mecanismo tendría que cubrir — lo que hace de P3 una predicción
    comprobable y no un parche: añadirlo debería llevar los dicéntricos a la banda publicada *sin*
    tocar `q`.
-3. **Obliga a releer qué es `q`.** No es «probabilidad de que un intercambio sea letal». El 93 % de
+3. **Obliga a releer qué es `q`.** No es «probabilidad de que un intercambio sea letal». El 91 % de
    las malas reuniones a las que se aplica son deleciones intersticiales, la mitad de ellas
    submegabase, que suelen ser sobrevivibles salvo que toquen algo esencial. La sospecha del eje 4
    —que `q` ajustada absorbe un mecanismo ausente— deja de ser sospecha: **`q` está haciendo, sobre
