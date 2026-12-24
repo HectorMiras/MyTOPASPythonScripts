@@ -354,3 +354,83 @@ quedó congelado entre escenarios.
 
 Datos de la figura 3 en `docs/figs/complexity_distribution.csv`.
 El modelo de destino celular está descrito en [`modelo_destino_celular.md`](modelo_destino_celular.md).
+
+---
+
+## 10. Predicción registrada para el experimento de curva de dosis (2026-12-24)
+
+Hay planificado un experimento **sin nanopartículas** que irradia en intervalos de una semana
+aprovechando el decaimiento de las fuentes (I-125, T½ = 59,49 d) para obtener una curva de dosis.
+Con exposiciones de 24 h, el calendario da un factor 5 en dosis en veinte semanas.
+
+Esta sección se escribe **antes de que exista el dato**. Es una predicción, no un ajuste: `q` queda
+congelada en el valor ajustado al único punto de 3,55 Gy, y **la forma de la curva no está ajustada
+a nada** — sale del daño de TOPAS y de la cinética del modelo.
+
+![Curva de dosis predicha](figs/fig5_curva_dosis.png)
+
+*Figura 5. Izquierda: supervivencia predicha, 800 células por punto, con el único dato experimental
+marcado. Derecha: malas reuniones por célula en log-log, con las pendientes de referencia lineal y
+cuadrática. Generada por `docs/fig5_curva_dosis.py`.*
+
+| semana | dosis nominal (Gy) | dosis leída (Gy) | SF predicho |
+|---|---|---|---|
+| 0 | 3,55 | 3,527 | 0,5550 ± 0,0380 |
+| 2 | 3,02 | 3,001 | 0,5963 ± 0,0562 |
+| 4 | 2,56 | 2,537 | 0,6438 ± 0,0337 |
+| 8 | 1,85 | 1,827 | 0,7513 ± 0,0555 |
+| 12 | 1,33 | 1,308 | 0,8012 ± 0,0665 |
+| 16 | 0,96 | 0,940 | 0,8512 ± 0,0505 |
+| 20 | 0,69 | 0,670 | 0,8912 ± 0,0522 |
+
+La serie se corre variando **únicamente** `maximum_dose_Gy` en
+`examples/I125_cellsnp_exposure_standard.ini`. El script deriva la tasa inicial de la dosis entregada
+con el tiempo de exposición fijo, `rate = D·λ/(1-e^{-λT})`, así que bajar el tope reproduce
+exactamente lo que hace una fuente decaída: menos dosis en las mismas 24 h, a tasa
+proporcionalmente menor.
+
+### Las dos cifras predichas
+
+**Exponente de dosis de las malas reuniones: D^1,005** (R² = 0,995 en log-log). Las
+intercromosómicas van igual, D^1,09, y la fracción `f` se mantiene entre 0,079 y 0,098 en todo el
+rango: **la mezcla de lesiones no depende de la dosis**. Un exponente 1 significa que el
+emparejamiento ocurre **dentro del mismo track** de partícula, no entre tracks distintos, que daría
+2. Es coherente con lo medido en §3: identificadores de rotura consecutivos y separaciones de
+23-620 nm.
+
+**La supervivencia sale exponencial pura: −ln SF = 0,167·D + 0,0006·D²**, con α/β = 264 Gy. El
+término cuadrático no mejora el ajuste en absoluto (misma suma de cuadrados que el ajuste sólo
+lineal, 0,00081). **El modelo predice una recta, α_ef = 0,169 Gy⁻¹, sin hombro.** Es consecuencia
+directa del exponente 1: si las malas reuniones van como D y la letalidad es `1-(1-q)^M`, entonces
+−ln SF ∝ M ∝ D.
+
+### Qué falsaría qué
+
+- **Curva recta con α ≈ 0,17 Gy⁻¹**: el modelo acierta forma y escala. Cuidado al leerlo: una
+  exposición de 24 h suprime el hombro por el factor de Lea-Catcheside, así que una recta es también
+  lo que la radiobiología espera por razones ajenas al modelo. La coincidencia de forma sería poco
+  informativa y **la prueba real sería la pendiente**.
+- **Curva con hombro**: al modelo le falta un mecanismo con dependencia de dosis distinta de la
+  lineal. Es el mismo diagnóstico al que apunta el déficit de intercambios intercromosómicos de §3.
+- **Recta con otra pendiente**: es `q` lo que está mal, y pasa a recalibrarse contra la curva entera
+  en vez de contra un punto — que es la ganancia principal del experimento.
+
+### Dos avisos de diseño
+
+En todo el rango la supervivencia sólo va de 0,89 a 0,56, y las barras del modelo ya son de
+±0,04-0,07. **Para distinguir una pendiente de otra hace falta precisión experimental mejor que eso
+en cada punto**, lo que hace imprescindible la eficiencia de siembra semanal con su control sin
+irradiar: veinte semanas son veinte pases distintos, y la deriva biológica entraría disfrazada de
+efecto de dosis. Los puntos de dosis baja, con SF ~0,9, son los que menos discriminan; si hay que
+recortar semanas, conviene recortar por ese extremo.
+
+El decaimiento regala además un brazo que no cuesta nada: **misma dosis, distinta tasa**, alargando
+la exposición para compensar (33 h en la semana 4, 46 h en la 8, 64 h en la 12, para los mismos
+3,55 Gy). Eso prueba la **cronología** del modelo, que es su premisa entera y que un punto único no
+puede contrastar en absoluto.
+
+### Lo que esta predicción no depende de
+
+Es **robusta a la propuesta C** del modelo de destino celular: la retención no se dispararía en
+ningún punto de la serie, porque el instante decisivo cae a 54-66 h con 0-2 DSB y el umbral de
+arresto es 15. Véase `modelo_destino_celular.md`, reevaluación de la propuesta C.

@@ -122,6 +122,13 @@ Tras la irradiación la curva sólo decae, sin una sola subida en 3794 transicio
 
 ### 3.1 El destino se decide en un instante puntual — *el problema principal*
 
+> **Degradado el 2026-12-24.** Sigue siendo cierto todo lo que dice este apartado, pero se diagnosticó
+> sobre los umbrales de DSB, y en esta configuración **no son ellos los que matan**: el 100 % de las
+> muertes son catástrofe mitótica, que va con las malas reuniones *acumuladas* —monótonas, sin picos
+> ni valles— y que en modo `per_misrejoin` da un veredicto determinista, independiente de cuándo se
+> mire. El problema del instante único es real y no toca la ruta por la que mueren las células.
+> Véase la reevaluación al final de la propuesta C.
+
 Como el veredicto aplicado es el del instante en que vence un reloj exponencial, y el daño oscila,
 el destino depende de la **coincidencia de fase entre dos sorteos sin relación entre sí**: el reloj
 del ciclo y la trayectoria del daño.
@@ -327,6 +334,40 @@ umbrales.
 `instant` por defecto, así que admite un valor por defecto bit-idéntico; lo que no existe es un
 parámetro continuo que interpole entre ambos comportamientos.
 
+#### Reevaluación (2026-12-24): C está desactivada en esta configuración, y se puede demostrar
+
+C retiene a la célula cuando `DSB > arrest_G2M`, que vale **15**. Medido en el instante decisivo
+sobre 800 células por punto, a lo largo de todo el rango de dosis que tendrá el experimento semanal:
+
+| dosis | DSB mediano al decidir | momento del instante decisivo | decisiones durante la irradiación |
+|---|---|---|---|
+| 3,55 Gy | 2 | 63 h | 5 % |
+| 1,85 Gy | 1 | 66 h | 6 % |
+| 0,69 Gy | 0 | 54 h | 7 % |
+
+El instante decisivo cae a una mediana de 54-66 h, **mucho después de que termine la exposición de
+24 h**, con el daño ya reparado. La rama de retención exige 15 DSB y se encuentra con 0-2. Como cota
+superior: sólo el 5-7 % de las decisiones ocurre durante la irradiación, así que C no podría
+dispararse en más de esa fracción, y casi seguro en bastante menos. **El punto de control no retiene
+porque no tiene de qué retener.** Lo mismo vale para §3.2: con G1/S apagado y G2/M exigiendo 15 DSB,
+el arresto tampoco ocurre casi nunca.
+
+Y el problema que C venía a arreglar ya no es el problema: véase el aviso de §3.1.
+
+**Dónde sí seguiría haciendo falta**, que es la razón de no tirarla:
+
+- **Irradiación aguda**, el caso opuesto al nuestro, en el que la célula llega al control con el daño
+  todavía encima. La protracción de 24 h es precisamente lo que desactiva C.
+- **Una línea con p53 competente**, restaurando G1/S a 20 / 14 / 8 como dice §3.4. Ahí el arresto a
+  8 DSB sí dispararía.
+- El beneficio de higiene ya anotado: la rama `'Continue'` dejaría de ser código muerto.
+
+**Consecuencia práctica.** La curva de dosis predicha para el experimento semanal (véase
+`resultados_I125_nanoparticulas.md`, §10) **es robusta a C**: si estuviera implementada saldría
+prácticamente igual, porque la retención no se dispara. No hace falta decidir sobre C antes del
+experimento, y su coste —reescribir `EvolveOverCycle`, estado nuevo, histéresis obligatoria— no
+compra nada para esta campaña.
+
 ---
 
 ## 5. Valores de parámetros en la literatura
@@ -480,10 +521,24 @@ Cantidades que el modelo debería reproducir, en lugar de recibir como entrada:
 
 1. ~~Subir `arrest_G2M` a ~15~~ — hecho. Queda decidir qué hacer con el control G1/S dada la
    mutación p53: es el único punto pendiente de criterio.
-2. Contar los intercambios intercromosómicos vía `ChromosomeID` para fundamentar `q`.
+2. ~~Contar los intercambios intercromosómicos vía `ChromosomeID` para fundamentar `q`~~ — hecho
+   (2026-12-24). El resultado reordena el resto: f = 0,0897 ± 0,0037, es decir que el 91 % de las
+   malas reuniones son deleciones intersticiales submegabase y no intercambios, y los dicéntricos
+   implicados quedan un factor 2-4 **por debajo** de los publicados.
 3. ~~Propuesta A~~ — hecha.
-4. Propuesta C, sólo si se dispone de datos que acoten la tolerancia (fracción de células arrestadas
-   en el tiempo, cinética de la primera mitosis).
+4. **La identidad de la lesión letal**: dar al modelo una fuente de intercambios intercromosómicos
+   (el fallo de unión de roturas aisladas, al modo de MEDRAS). Es lo que hoy no tiene, y `q` lo está
+   supliendo sobre lesiones equivocadas. Véase `comparativa_chronorepair_medras_damaris.md`, P3.
+5. **El hueco de la muerte en interfase** (§6ter): con G1/S apagado, morir exige llegar a G2/M.
+6. Propuesta C, **degradada el 2026-12-24** de propuesta principal a requisito de generalidad para
+   escenarios agudos: está desactivada en esta configuración y en todo el rango de dosis del
+   experimento semanal. Véase la reevaluación al final de C. Si alguna vez se retoma, sigue
+   necesitando datos que acoten la tolerancia (fracción de células arrestadas en el tiempo,
+   cinética de la primera mitosis).
+
+**El giro del 2026-12-24.** Este documento apostaba por la cronología —el instante único, la
+retención— como el problema principal. Las medidas de ese día lo mueven: lo que falla no es *cuándo*
+se mira, sino *qué* se mira. Las dos carencias que de verdad muerden son de mecanismo.
 
 ---
 
