@@ -373,7 +373,11 @@ def aggregate_death_cause_stats(all_death_cause_counts):
     for d in all_death_cause_counts:
         all_causes.update(d.keys())
     stats = {}
-    for cause in all_causes:
+    # Ordenado: iterar el set directamente dejaba el listado del resumen en un orden que cambia
+    # entre corridas, porque Python aleatoriza el hash de las cadenas en cada proceso. Los valores
+    # eran siempre los mismos, pero dos resumenes de corridas identicas no se podian comparar con
+    # diff, que es justo como se verifica aqui que un cambio no altera la fisica. -- HM
+    for cause in sorted(all_causes):
         vals = [d.get(cause, 0) for d in all_death_cause_counts]
         stats[cause] = {
             'mean': np.mean(vals),

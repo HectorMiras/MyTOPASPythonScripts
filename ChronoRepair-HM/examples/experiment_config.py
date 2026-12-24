@@ -34,7 +34,7 @@ class ConfigError(Exception):
 # Model names accepted by the package, checked so a typo cannot silently disable a process.
 # 'none' (or an empty value) switches a process off, which the core understands.
 _VALID = {
-    'diffusion': {'free', 'subdiffusion', 'none'},
+    'diffusion': {'free', 'free_fixedends', 'subdiffusion', 'none'},  # subdiffusion: alias en desuso
     'dsb': {'standard', 'foci_nocycle', 'foci_cycle', 'none'},
     'ssb': {'standard', 'none'},
     'bd': {'standard', 'none'},

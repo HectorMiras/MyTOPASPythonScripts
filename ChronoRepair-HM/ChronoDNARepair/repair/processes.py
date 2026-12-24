@@ -5,6 +5,8 @@ Created on 11/6/22 3:00 PM
 
 @author: alejandrobertolet
 """
+import warnings
+
 import numpy as np
 import scipy.stats as stats
 from ChronoDNARepair.repair.models import DiffusionModel, DSBRepairModel, SSBRepairModel, BDRepairModel, CellModel
@@ -181,24 +183,70 @@ class CellEvolution:
         self._doseExposure = d
 
 class Diffusion:
+    """Mobility of the break ends.
+
+    Two models, and **neither is sub-diffusive**. Both apply the same Brownian step,
+    sqrt(D*dt) per axis with D constant, so the mean squared displacement grows linearly with
+    time (MSD ~ t), not as MSD ~ t^alpha with alpha < 1. The only difference between them is
+    whether an end that is already bound in a repair complex still wanders:
+
+    - 'free': every end takes the step, bound or not.
+    - 'free_fixedends': an end with IsFixed set stays exactly where it is; the rest take the
+      step. This is the one that used to be called 'subdiffusion'.
+
+    The old name promised a model that was never here, which is why it was changed. Real
+    sub-diffusion -- a continuous-time random walk with waiting times, as DaMaRiS implements --
+    would be a third model, not a rename of this one. 'subdiffusion' is still accepted as a
+    deprecated alias so that existing scripts keep working, and it maps to 'free_fixedends'.
+    See docs/comparativa_chronorepair_medras_damaris.md (P1). -- HM
+    """
+    # The canonical name first, the deprecated alias second. -- HM
+    FIXED_ENDS = 'free_fixedends'
+    DEPRECATED_ALIASES = {'subdiffusion': FIXED_ENDS}
+
     def __init__(self, model='free', pars=None):
+        model = self.CanonicalModelName(model)
         if model == 'free':
             self.ActivateFreeDiffusion(pars)
-        if model == 'subdiffusion':
-            self.ActivateSubdiffusion(pars)
+        elif model == self.FIXED_ENDS:
+            self.ActivateDiffusionWithFixedEnds(pars)
+        else:
+            # Used to fall through leaving self.model unset, so the failure surfaced much later
+            # as an AttributeError inside Diffuse, on a different line and a different step. -- HM
+            raise ValueError(f"Unknown diffusion model '{model}'. Valid: 'free', "
+                             f"'{self.FIXED_ENDS}' (alias 'subdiffusion').")
+
+    @classmethod
+    def CanonicalModelName(cls, model):
+        """Map a deprecated model name onto the current one, warning once per call site. -- HM"""
+        if model in cls.DEPRECATED_ALIASES:
+            new = cls.DEPRECATED_ALIASES[model]
+            warnings.warn(f"Diffusion model '{model}' has been renamed to '{new}', because it is "
+                          f"not sub-diffusive: it applies the same Brownian step as 'free' and "
+                          f"only freezes ends that are already fixed in a repair complex. The old "
+                          f"name still works and selects the same model.",
+                          DeprecationWarning, stacklevel=3)
+            return new
+        return model
 
     def ActivateFreeDiffusion(self, pars):
         self.model = DiffusionModel('free', pars)
 
+    def ActivateDiffusionWithFixedEnds(self, pars):
+        self.model = DiffusionModel(self.FIXED_ENDS, pars)
+
+    # Kept so that a caller reaching for the old method name still gets the model it asked
+    # for, rather than an AttributeError. -- HM
     def ActivateSubdiffusion(self, pars):
-        self.model = DiffusionModel('subdiffusion', pars)
+        self.CanonicalModelName('subdiffusion')
+        self.ActivateDiffusionWithFixedEnds(pars)
 
     def Diffuse(self, track, timestep):
         pos = np.array(track.GetLastStep().Position)
         if self.model.Model == 'free':
             Ns = np.random.normal(0, 1, 3)
             return pos + Ns * np.sqrt(self.model.diffusionCoefficient * timestep)
-        elif self.model.Model == 'subdiffusion':
+        elif self.model.Model == self.FIXED_ENDS:
             if track.IsFixed:
                 return pos
             else:

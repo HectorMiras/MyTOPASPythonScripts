@@ -32,7 +32,12 @@ Pipeline: **SDD damage files → `DamageToDNA` → `Simulator`/`RunManager` time
   - `RunManager` runs the time loop. A `Clock` is built from `timeOptions = [t0, tf, nSteps(, customTimePoints)]`, with times in seconds. At each step, lesions whose `particletime` falls in the current step become tracks. Results go to `runoutputDSB`, `runoutputFoci`, `runoutputMisrepairedDSB` (`AverageTimeCurveOverRuns`) and `cellcultureoutput` (`CellCulture`).
 - `repair/processes.py` holds the stochastic models, selected by name string (`'none'` or `None` disables one):
   - `CellEvolution('standard')`: cell cycle G1/S/G2/M, G1/S and G2/M checkpoints, fate sampling.
-  - `Diffusion('free'|'subdiffusion')`.
+  - `Diffusion('free'|'free_fixedends')`. **Neither is sub-diffusive**: both apply the same
+    Brownian step sqrt(D*dt), so MSD grows as t, not as t^alpha. The only difference is that
+    `free_fixedends` leaves an end with `IsFixed` where it is. That model was called
+    `'subdiffusion'` until 2026-12-24; the old name still works, as a deprecated alias that warns.
+    An unknown name now raises `ValueError` instead of leaving `self.model` unset, which used to
+    surface later as an `AttributeError` inside `Diffuse`.
   - `DSBRepair('standard'|'foci_nocycle'|'foci_cycle')`.
   - `SSBRepair('standard')` and `BDRepair('standard')`.
 - `repair/models.py` holds the default parameters for each model. A `pars` dict passed as `cellparams=`, `dsbparams=` and so on overrides them. Cell-fate thresholds use keys such as `damageThresholdForApoptosisAtG1S`; see `cellpars` in `examples/I125_cellsnp_exposure.py` for the full key set.

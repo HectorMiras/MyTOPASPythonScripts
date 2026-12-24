@@ -148,7 +148,9 @@ class DiffusionModel:
 
     def SetParameters(self, pars=None):
         # pars is a dictionary with the parameters
-        if self.Model == 'free' or self.Model == 'subdiffusion':
+        # 'free_fixedends' es el nombre actual de lo que se llamaba 'subdiffusion'; se aceptan
+        # los dos porque DiffusionModel puede construirse directamente. -- HM
+        if self.Model in ('free', 'free_fixedends', 'subdiffusion'):
             if pars is None or 'D' not in pars.keys(): self.diffusionCoefficient = 5.0e-8
             else: self.diffusionCoefficient = pars['D']
             if pars is None or 'Dunits' not in pars.keys(): self.diffusionCoefficientUnits = 'um^2/s'

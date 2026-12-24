@@ -831,15 +831,36 @@ con lo que sus cifras —~0,26 DSB por desintegración, ~0,2 aberraciones de cro
 desintegración— quedan aquí como **[no verificado]**. Se cita porque es el vecino más próximo, no
 porque se pueda usar.
 
-### P1 — Renombrar o implementar de verdad el modo `'subdiffusion'` (coste: bajo; valor: higiénico)
+### P1 — Renombrar o implementar de verdad el modo `'subdiffusion'` (coste: bajo; valor: higiénico) — **HECHO (2026-12-24), por la vía del renombrado**
 
-Hoy el nombre promete un modelo que no está (`processes.py:196-209`). O se implementa el CTRW
+El nombre prometía un modelo que no estaba (`processes.py:196-209`). O se implementa el CTRW
 —tiempos de espera exponenciales y saltos gaussianos, que es literalmente lo que hace DaMaRiS y lo
 que su artículo de 2018 describe en dos frases—, o el modo se documenta como «difusión libre con
 extremos fijados». Lo primero son unas pocas decenas de líneas; lo segundo, una línea de comentario.
 Lo que no debe quedar es la promesa incumplida. Va aquí arriba porque es barato y porque el resto de
 la lista habla de σ y de proximidad, y conviene que la movilidad diga lo que es antes de tocar nada
 de eso.
+
+**Resuelto por la segunda vía**, la de decir lo que es, no implementando el CTRW. El modo se llama
+ahora **`'free_fixedends'`**: difusión browniana idéntica a `'free'`, de la que sólo se diferencia en
+que un extremo ya fijado en un complejo de reparación (`IsFixed`) se queda quieto. El `docstring` de
+`Diffusion` lo dice y advierte de que la subdifusión real —un CTRW con tiempos de espera, como el de
+DaMaRiS— sería un **tercer** modelo, no el renombrado de éste.
+
+`'subdiffusion'` **sigue aceptándose** como alias en desuso, con `DeprecationWarning`, para no
+estrechar la generalidad del paquete: cualquier script que ya lo use sigue funcionando y recibe
+exactamente el mismo modelo. Igual con el método `ActivateSubdiffusion`. El nombre nuevo se propagó
+al validador de `experiment_config.py`, al comentario del INI y a la demo `e3`.
+
+De paso, un defecto latente que estaba al lado: el constructor usaba dos `if` sin `else`, así que un
+nombre desconocido dejaba `self.model` sin asignar y el fallo salía mucho después, como
+`AttributeError` dentro de `Diffuse`, en otra línea y otro paso de tiempo. Ahora es un `ValueError`
+inmediato que enumera los nombres válidos.
+
+Seis pruebas unitarias cubren el alias, el aviso, la identidad de los dos nombres con la misma
+semilla, que `'free'` **no** congela el extremo fijado —la única diferencia entre los dos modelos— y
+el error del nombre desconocido. Y la configuración de producción, que usa `'free'`, reproduce sus
+800 células exactamente.
 
 ### P2 — Emparejamiento proporcional en vez de codicioso (coste: medio; valor: prerrequisito)
 

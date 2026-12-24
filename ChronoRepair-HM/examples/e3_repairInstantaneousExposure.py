@@ -33,7 +33,7 @@ nucleusMaxRadius = 4.65
 
 # Models used for the simulation
 cellModel = 'standard'
-diffusionModel = 'subdiffusion'
+diffusionModel = 'free_fixedends'   # antes 'subdiffusion', que no lo es -- HM
 dsbModel = 'foci_cycle'
 ssbModel = 'standard'
 bdModel = 'standard'
