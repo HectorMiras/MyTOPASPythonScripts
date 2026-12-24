@@ -500,10 +500,60 @@ R.append(f"Alive at the end but carrying a lethal misrejoin: {_alive_pending} of
 _mis_tot = np.array([r.get('misrepair_total', 0) for r in results], dtype=float)
 _mis_inter = np.array([r.get('misrepair_interchromosome', 0) for r in results], dtype=float)
 _mis_unk = int(sum(r.get('misrepair_unknownchromosome', 0) for r in results))
+
+
+def _sem_per_cell(values_by_cell, nRepeats):
+    """SEM of a per-cell quantity, split into cell sampling and model stochasticity.
+
+    Same logic as for the survival fraction above, for a continuous quantity: the repeats share
+    their damage, so their spread alone understates the uncertainty of a scenario comparison.
+    Returns (sem_total, sem_cell_sampling, sem_model_noise). The binary case above uses the exact
+    binomial within-cell variance p(1-p) instead of the sample variance used here; the two differ
+    by n/(n-1) and are kept apart so the published SF figures do not shift.
+    """
+    medias = np.array([np.mean(v) for v in values_by_cell], dtype=float)
+    n = medias.size
+    if n < 2:
+        return float('nan'), float('nan'), float('nan')
+    dentro = np.array([np.var(v, ddof=1) if len(v) > 1 else 0.0 for v in values_by_cell])
+    var_dentro = float(np.mean(dentro))
+    var_entre = max(float(np.var(medias, ddof=1)) - var_dentro / nRepeats, 0.0)
+    c = np.sqrt(var_entre / n)
+    m = np.sqrt(var_dentro / (n * nRepeats))
+    return float(np.sqrt(c**2 + m**2)), float(c), float(m)
+
+
+# Per-cell misrejoins, so their error can be decomposed like the SF's. Until 2026-12-24 only the
+# aggregate mean was kept, which is why no sigma could be quoted for f.
+_mis_by_cell = {}
+for _r in results:
+    _mis_by_cell.setdefault(_r['cell_idx'], []).append(
+        (float(_r.get('misrepair_total', 0)), float(_r.get('misrepair_interchromosome', 0)),
+         int(_r.get('misrepair_unknownchromosome', 0)), int(_r['rep'])))
+_cells_mis = sorted(_mis_by_cell)
+_tot_by_cell = [[v[0] for v in _mis_by_cell[c]] for c in _cells_mis]
+_int_by_cell = [[v[1] for v in _mis_by_cell[c]] for c in _cells_mis]
+
 if _mis_tot.sum() > 0:
     _f = _mis_inter.sum() / _mis_tot.sum()
+    _sem_tot = _sem_per_cell(_tot_by_cell, Nrepeats)
+    _sem_int = _sem_per_cell(_int_by_cell, Nrepeats)
+    # Ratio estimator for f = mean(inter)/mean(total): linearise around the cell means, which
+    # keeps cells carrying no misrejoin at all (a per-cell f would be undefined for them). Mildly
+    # conservative, since the cell means still carry 1/Nrepeats of the model's own noise.
+    _u = np.array([np.mean(v) for v in _int_by_cell])
+    _v = np.array([np.mean(v) for v in _tot_by_cell])
+    if _v.mean() > 0 and _v.size > 1:
+        _resid = _u - _f * _v
+        _sem_f = float(np.std(_resid, ddof=1) / (np.sqrt(_v.size) * _v.mean()))
+    else:
+        _sem_f = float('nan')
     R.append(f"Misrejoins per cell: {_mis_tot.mean():.2f} total, {_mis_inter.mean():.2f} between "
              f"different chromosomes (fraction f = {_f:.3f})")
+    R.append(f"  SEM: total {_sem_tot[0]:.3f}, interchromosomal {_sem_int[0]:.3f}, f {_sem_f:.4f}"
+             f"   (same decomposition as the SF: cell sampling {_sem_tot[1]:.3f} and {_sem_int[1]:.3f},")
+    R.append(f"   model stochasticity {_sem_tot[2]:.3f} and {_sem_int[2]:.3f}; f by the ratio "
+             f"estimator, mildly conservative)")
     # Two junctions make one complete exchange (the dicentric and its acentric fragment), and about
     # half of interchromosomal exchanges are asymmetric, i.e. dicentric rather than translocation
     # (Loucas et al. 2004, doi 10.1667/rr3245: the ratio of simple translocations to simple
@@ -625,6 +675,20 @@ with open(all_timeofdeath_csv, 'w', newline='') as csvfile:
         for idx, time_of_death_h, cause in rep_dead_cell_info:
             writer.writerow([idx, time_of_death_h, cause])
 print(f"All time of death values saved to: {all_timeofdeath_csv}")
+
+# Per-cell, per-repeat misrejoins. Written so their error can be decomposed the way the SF's is
+# (docs/sf_error.py); before 2026-12-24 only the aggregate mean survived the run, so no sigma
+# could be put on f.
+misrejoins_csv = os.path.join(chronorepair_dir,
+                              f'chronorepair_misrejoins_{nCells}cells_{Nrepeats}repeats.csv')
+with open(misrejoins_csv, 'w', newline='') as csvfile:
+    writer = csv.writer(csvfile)
+    writer.writerow(['Cell Index', 'Repeat', 'Misrejoins total', 'Interchromosome',
+                     'Unknown chromosome'])
+    for _c in _cells_mis:
+        for _t, _i, _u, _rep in sorted(_mis_by_cell[_c], key=lambda z: z[3]):
+            writer.writerow([_c, _rep, int(_t), int(_i), _u])
+print(f"Per-cell misrejoins saved to: {misrejoins_csv}")
 
 # Optionally, plot DSB remaining
 plot_DSBremaining(dsb_csv_path, std_type='std')

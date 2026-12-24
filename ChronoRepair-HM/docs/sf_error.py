@@ -92,6 +92,61 @@ def sf_con_error(directorio, clonogenica=False):
     return sf, eem, detalle
 
 
+def misrejoins_con_error(directorio):
+    """Malas reuniones por celula y fraccion intercromosomica, con la misma descomposicion.
+
+    Lee `chronorepair_misrejoins_*.csv`, que el script de produccion escribe desde 2026-12-24.
+    Devuelve un dict con las medias y sus EEM. La EEM de f sale del estimador de razon
+    (linealizando alrededor de las medias por celula), que admite celulas sin ninguna mala
+    reunion, donde una f por celula no estaria definida; es algo conservador, porque las medias
+    por celula arrastran todavia 1/n_repeticiones del ruido propio del modelo.
+    """
+    import statistics
+
+    ficheros = glob.glob(os.path.join(directorio, 'chronorepair_misrejoins_*repeats.csv'))
+    if not ficheros:
+        raise FileNotFoundError(
+            f'sin CSV de malas reuniones por celula en {directorio}; la corrida es anterior '
+            f'a que se guardara (2026-12-24)')
+    por_celula = collections.defaultdict(list)
+    with open(ficheros[0], encoding='utf-8') as f:
+        lector = csv.DictReader(f)
+        for fila in lector:
+            por_celula[int(fila['Cell Index'])].append(
+                (float(fila['Misrejoins total']), float(fila['Interchromosome'])))
+
+    celulas = sorted(por_celula)
+    nRepeats = max(len(por_celula[c]) for c in celulas)
+
+    def _descompone(series):
+        medias = [sum(v) / len(v) for v in series]
+        n = len(medias)
+        dentro = [statistics.variance(v) if len(v) > 1 else 0.0 for v in series]
+        var_dentro = sum(dentro) / n
+        var_entre = max(statistics.variance(medias) - var_dentro / nRepeats, 0.0)
+        return (sum(medias) / n,
+                math.sqrt(var_entre / n + var_dentro / (n * nRepeats)))
+
+    tot = [[v[0] for v in por_celula[c]] for c in celulas]
+    inter = [[v[1] for v in por_celula[c]] for c in celulas]
+    m_tot, eem_tot = _descompone(tot)
+    m_int, eem_int = _descompone(inter)
+
+    f_frac = m_int / m_tot if m_tot > 0 else float('nan')
+    u = [sum(v) / len(v) for v in inter]
+    w = [sum(v) / len(v) for v in tot]
+    if m_tot > 0 and len(w) > 1:
+        resid = [a - f_frac * b for a, b in zip(u, w)]
+        eem_f = statistics.stdev(resid) / (math.sqrt(len(w)) * m_tot)
+    else:
+        eem_f = float('nan')
+
+    return {'nCells': len(celulas), 'nRepeats': nRepeats,
+            'total': m_tot, 'eem_total': eem_tot,
+            'interchromosome': m_int, 'eem_interchromosome': eem_int,
+            'f': f_frac, 'eem_f': eem_f}
+
+
 def sigma_diferencia(eem_a, eem_b):
     """Sigma de una diferencia entre dos escenarios: conjuntos de celulas distintos, sin solape."""
     return math.sqrt(eem_a ** 2 + eem_b ** 2)

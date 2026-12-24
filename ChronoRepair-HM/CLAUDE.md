@@ -238,6 +238,19 @@ many. And `p_lethal_misrepair` is not a probability that an exchange is lethal: 
 on are small interstitial deletions. See `docs/comparativa_chronorepair_medras_damaris.md` for the
 sources and for what would close the gap.
 
+Measured across the five AuNP scenarios too (2026-12-24, `standard`, after re-running them with
+the counter, which they predated -- their SF reproduced the earlier runs exactly, so this doubles
+as a regression check): misrejoins per cell 7.31-8.15 and f 0.072-0.091, with **clustered
+configurations showing no excess over dispersed ones** at either concentration. This is what makes
+applying the repair model more than a restatement of the damage figures: DSB yield and complexity
+are per-site summaries and carry no spatial arrangement, whereas `standard` pairs break ends by
+proximity, so spatially correlated damage of the same amount and complexity would raise misrejoins.
+It does not. Those five runs carry no sigma on f, because at the time the script kept misrejoins
+only as an aggregate mean. Since 2026-12-24 it writes `chronorepair_misrejoins_*.csv` per cell and
+per repeat and prints the SEM of total, interchromosomal and f (f by a ratio estimator, which
+admits cells with no misrejoin at all); `docs/sf_error.py` reads it back with
+`misrejoins_con_error()`. Re-running the five points would put error bars on them.
+
 Caution with sample size: two 6-cell runs gave f = 0.000 exactly in both models. For `standard` that
 was wrong and for `foci_cycle` right, with no way to tell them apart at that size. Do not measure
 this with fewer than a few hundred misrejoins.

@@ -270,6 +270,46 @@ El rendimiento varía entre 36,05 y 37,38 DSB/Gy (3,6 % de recorrido) y la fracc
 6,22 y 6,72 % (medio punto). La forma de la distribución es la misma en los cinco: ~51 % en
 complejidad 2, ~30 % en 3, ~12 % en 4.
 
+### Y tampoco cambian la geometría: malas reuniones por escenario (2026-12-24)
+
+El rendimiento de DSB y el espectro de complejidad son resúmenes **por sitio**: ninguno lleva la
+disposición espacial de las roturas en el núcleo. Y eso importa, porque `standard` empareja
+extremos **por proximidad**, así que un daño con el mismo número y la misma complejidad pero
+espacialmente más correlacionado —lo que cabría esperar de la agregación, que concentra las
+emisiones Auger en unos pocos puntos de la corteza— daría más malas reuniones y menos
+supervivencia. La figura 3 no puede ver eso; el modelo sí.
+
+Medido, relanzando los cuatro escenarios con el contador (eran anteriores a él). **Las SF
+reproducen §4 exactamente**, lo que vale de control de regresión:
+
+| escenario | SF | malas reuniones | intercromosómicas | f |
+|---|---|---|---|---|
+| control | 0,5550 | 8,03 | 0,72 | 0,090 |
+| cell1 disperso | 0,5813 | 7,31 | 0,52 | 0,072 |
+| cell1 agregado | 0,5763 | 7,92 | 0,70 | 0,089 |
+| cell5 disperso | 0,5375 | 8,02 | 0,72 | 0,090 |
+| cell5 agregado | 0,5537 | 8,15 | 0,74 | 0,091 |
+
+**La agregación no produce exceso**: agregado queda por encima de disperso en `cell1` y empatado
+en `cell5`, sin patrón, igual que pasaba con la SF. El único escenario que se desvía, `cell1
+disperso`, se desvía **coherentemente en los dos observables** —menos malas reuniones y más
+supervivencia—: es una sola fluctuación del muestreo de esas 80 células, no dos, porque en este
+modelo la SF y las malas reuniones están ligadas.
+
+> No se da σ para `f`. Cuando se corrieron estos puntos el script guardaba las malas reuniones
+> sólo como media agregada, no por célula, así que su varianza no se podía descomponer como la de
+> la SF en §4. El error binomial sobre los ~5800 sucesos daría ±0,004, pero subestimaría por el
+> mismo motivo: ignora la agrupación por célula.
+>
+> Desde el 2026-12-24 el script escribe `chronorepair_misrejoins_*.csv` por célula y repetición e
+> imprime la EEM de las tres cantidades, y `docs/sf_error.py` trae `misrejoins_con_error()`.
+> Relanzar los cinco puntos pondría σ a esta tabla.
+
+**El nulo alcanza por tanto a la estructura espacial del daño, no sólo a su cantidad y
+complejidad.** Esto es lo que hace que aplicar ChronoDNARepair no sea redundante con la figura 3:
+sin el modelo, el nulo se quedaría en «mismo número y misma complejidad», que es estrictamente
+menos.
+
 **A dosis igualada las nanopartículas no cambian ni el número de DSB ni el espectro de
 complejidad.** Esto explica el resultado negativo por completo, y lo explica *antes* de llegar a
 ChronoDNARepair.

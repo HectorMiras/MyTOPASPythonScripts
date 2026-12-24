@@ -62,12 +62,15 @@ contra un punto de dosis, ésa es además la **única** comparación que no reut
 > per-site summaries, and neither carries the spatial arrangement of the breaks within the
 > nucleus; in the repair model break ends are paired by proximity, so damage of the same amount
 > and complexity but spatially more correlated — which is what AuNP clustering would be expected
-> to produce — would yield more misrejoins and lower survival. No such effect was found: at
-> matched dose the damage input is indistinguishable between scenarios (DSB yields of 36.0–37.4
-> DSB/Gy, complex-site fractions of 6.2–6.7%; Figure 10, Figure S5), and so is the survival that
-> follows from it. The null therefore extends beyond the amount and the complexity of the damage
-> to its spatial structure, placing the mechanisms responsible for the experimental
-> radiosensitization outside the simulated damage response.
+> to produce — would yield more misrejoins and lower survival. This was tested directly and no
+> such effect was found: misrejoined break pairs per cell were 7.3–8.2 across the five scenarios
+> (8.0 in the control), and the fraction joining ends on different chromosomes, the quantity most
+> sensitive to nuclear geometry, was 0.072–0.091 (0.090 in the control), with clustered
+> configurations showing no excess over dispersed ones at either concentration. At matched dose
+> the damage input is likewise indistinguishable (DSB yields of 36.0–37.4 DSB/Gy, complex-site
+> fractions of 6.2–6.7%; Figure 10, Figure S5). The null therefore extends beyond the amount and
+> the complexity of the damage to its spatial structure, placing the mechanisms responsible for
+> the experimental radiosensitization outside the simulated damage response.
 
 **Pie de la nueva figura 11** (fichero `docs/figs/paper_sf_scenarios.pdf`):
 
@@ -145,14 +148,37 @@ El manuscrito da por buena una colonia por superviviente, y eso ahora sabemos qu
 | sitios de complejidad > 4 | 6,2–6,7 % |
 | suelo de detección | ≈ 20 % de dosis equivalente (2 σ) |
 
-> **Pendiente, si se quiere reforzar el párrafo tercero de resultados.** Ese párrafo argumenta que
-> el nulo alcanza también a la estructura espacial del daño, y lo hace **por inferencia desde la
-> SF**: las malas reuniones dependen de la proximidad entre extremos, luego una SF igual implica
-> un número de malas reuniones parecido. Medirlo directamente es mejor que inferirlo, pero las
-> corridas de los cuatro escenarios con nanopartículas son **anteriores al contador de malas
-> reuniones** (commit `c7287ef`) y no lo traen. Relanzarlas con el INI actual daría la cifra, y
-> permitiría escribir «neither total nor interchromosomal misrejoins differed between scenarios»
-> como medida en vez de como deducción.
+### Malas reuniones por escenario (medido el 2026-12-24)
+
+Las corridas de los cuatro escenarios eran anteriores al contador (commit `c7287ef`), así que se
+relanzaron con `I125_cellsnp_exposure_standard.ini` cambiando sólo `damage_path` y
+`output_subdir`. **Las SF reproducen §4 exactamente**, lo que sirve de control de regresión.
+
+| escenario | SF | malas reuniones | intercromosómicas | f |
+|---|---|---|---|---|
+| control | 0,5550 | 8,03 | 0,72 | 0,090 |
+| cell1 disperso | 0,5813 | 7,31 | 0,52 | 0,072 |
+| cell1 agregado | 0,5763 | 7,92 | 0,70 | 0,089 |
+| cell5 disperso | 0,5375 | 8,02 | 0,72 | 0,090 |
+| cell5 agregado | 0,5537 | 8,15 | 0,74 | 0,091 |
+
+La agregación no produce exceso: agregado está por encima de disperso en `cell1` y empatado en
+`cell5`. El único escenario que se desvía, `cell1 disperso`, lo hace **coherentemente en los dos
+observables** —menos malas reuniones y más supervivencia—, que es una sola fluctuación del
+muestreo de esas 80 células, no dos.
+
+> **Aviso: las cifras de la tabla no llevan σ.** Cuando se corrieron, el script guardaba las malas
+> reuniones sólo como media agregada, no por célula, así que su varianza no se podía descomponer
+> como la de la SF. El error binomial sobre los ~5800 sucesos daría ±0,004, pero subestimaría por
+> el mismo motivo que subestimaba el de la SF: ignora la agrupación por célula. Por eso el texto
+> del paper da rangos y una comparación cualitativa entre disperso y agregado, y **no** afirma
+> significación estadística sobre `f`.
+>
+> **Ya se puede medir.** Desde el 2026-12-24 el script escribe
+> `chronorepair_misrejoins_*.csv` con las malas reuniones por célula y por repetición, imprime la
+> EEM de las tres cantidades en el resumen, y `docs/sf_error.py` trae
+> `misrejoins_con_error()` para leerlas. Relanzar los cinco puntos daría las σ; mientras no se
+> haga, la redacción de arriba es la correcta, porque no afirma más de lo medido.
 
 La figura la genera `docs/fig_paper_sf_scenarios.py`; las barras salen de `docs/sf_error.py`. El
 detalle de por qué la EEM es ésa y no `sd/√10` está en §4 del informe
