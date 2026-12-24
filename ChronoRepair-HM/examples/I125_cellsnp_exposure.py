@@ -401,6 +401,31 @@ std_total_deaths = np.std(all_total_deaths)
 mean_survival_fraction = np.mean(all_survival_fractions)
 std_survival_fraction = np.std(all_survival_fractions)
 
+# Standard error of the mean SF, decomposed. The repeats run over the SAME nCells damage
+# directories, and at the I-125 dose cap a cell's whole pool of runs is nearly exhausted, so the
+# repeats share their damage and differ only in the repair/diffusion/fate draws. That makes
+# std(all_survival_fractions)/sqrt(Nrepeats) the WRONG error bar for comparing scenarios: it
+# measures how precisely the model's answer is known for this fixed set of cells and tends to
+# zero as repeats are added. The uncertainty that actually separates one scenario from another
+# comes from having sampled only nCells cells, and it does not shrink with more repeats.
+#
+#   var_between(observed) = var(p_i), p_i = fraction of repeats in which cell i died
+#   var_within            = mean(p_i (1 - p_i))          (binomial noise inflating the above)
+#   var_between(true)     = var(p_i) - var_within/Nrepeats
+#   sem^2 = var_between(true)/nCells + var_within/(nCells*Nrepeats)
+_died_per_cell = {}
+for _r in results:
+    _died_per_cell.setdefault(_r['cell_idx'], []).append(0 if _r['surviving'] else 1)
+_p_die = np.array([np.mean(v) for v in _died_per_cell.values()], dtype=float)
+if _p_die.size > 1:
+    _var_within = float(np.mean(_p_die * (1.0 - _p_die)))
+    _var_between = max(float(np.var(_p_die, ddof=1)) - _var_within / Nrepeats, 0.0)
+    sem_cell_sampling = float(np.sqrt(_var_between / _p_die.size))
+    sem_model_noise = float(np.sqrt(_var_within / (_p_die.size * Nrepeats)))
+    sem_survival_fraction = float(np.sqrt(sem_cell_sampling**2 + sem_model_noise**2))
+else:
+    sem_cell_sampling = sem_model_noise = sem_survival_fraction = float('nan')
+
 # Reporting
 #
 # Built once as a list of lines, then both printed and written to file. It used to be written out
@@ -444,6 +469,12 @@ R.append(f"Cell cycle: doubling time {cfg.doublingTime:g} h split as " +
 
 R.append(f"Mean total cell deaths: {mean_total_deaths:.2f} ± {std_total_deaths:.2f}")
 R.append(f"Mean survival fraction (alive at end): {mean_survival_fraction:.4f} ± {std_survival_fraction:.4f}")
+R.append(f"  SEM of the mean SF: {sem_survival_fraction:.4f}  "
+         f"(cell sampling {sem_cell_sampling:.4f}, model stochasticity {sem_model_noise:.4f})")
+R.append(f"  Use this SEM to compare scenarios, NOT sd/sqrt(Nrepeats) = "
+         f"{std_survival_fraction / np.sqrt(Nrepeats):.4f}: the repeats share the same {nCells}")
+R.append( "  damage realisations, so that figure omits the cell-sampling term and understates the")
+R.append( "  uncertainty, here by about a factor of two.")
 R.append(f"Mean clonogenic surviving fraction: {mean_clonogenic_fraction:.4f} ± {std_clonogenic_fraction:.4f}")
 R.append(f"  (excludes cells alive but still holding > {arrest_threshold:g} unrepaired DSB at the end"
          + (", carrying a lethal misrejoin" if cfg.excludePendingLethal else "")

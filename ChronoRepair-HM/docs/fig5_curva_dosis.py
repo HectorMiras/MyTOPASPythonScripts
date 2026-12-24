@@ -16,11 +16,15 @@ Uso:   ../venv/bin/python docs/fig5_curva_dosis.py
 """
 import os
 import re
+import sys
 
 import numpy as np
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sf_error import sf_con_error  # noqa: E402
 
 W = ('/home/radiofisica/hector/mytopassimulations/TOPAS_CellsNPs/work/'
      'NanoBrachy-CellColony-MDAMB231-med0-cell0')
@@ -29,7 +33,8 @@ SALIDA = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'figs', 'fig5_
 
 
 def lee(tag):
-    p = os.path.join(W, f'chronorepair_dosecurve_{tag}', 'chronorepair_stats_summary.txt')
+    d = os.path.join(W, f'chronorepair_dosecurve_{tag}')
+    p = os.path.join(d, 'chronorepair_stats_summary.txt')
     if not os.path.isfile(p):
         return None
     t = open(p, encoding='utf-8').read()
@@ -38,9 +43,12 @@ def lee(tag):
         m = re.search(pat, t)
         return float(m.group(1)) if m else float('nan')
 
+    # La barra de error correcta suma el muestreo de las 80 celulas a la estocasticidad del
+    # modelo; sd/sqrt(nrepeats) solo recoge la segunda. Ver docs/sf_error.py.
+    _sf, _eem, _ = sf_con_error(d, clonogenica=True)
     return {
-        'sf': num(r'Mean clonogenic surviving fraction:\s*([0-9.]+)'),
-        'sd': num(r'Mean clonogenic surviving fraction:\s*[0-9.]+\s*±\s*([0-9.]+)'),
+        'sf': _sf,
+        'eem': _eem,
         'mis': num(r'Misrejoins per cell:\s*([0-9.]+) total'),
         'inter': num(r'total,\s*([0-9.]+) between different chromosomes'),
         'dosis': num(r'Dose actually read per cell: mean ([0-9.]+)'),
@@ -58,8 +66,7 @@ if len(filas) < 3:
 
 D = np.array([f['dosis'] for f in filas])
 sf = np.array([f['sf'] for f in filas])
-# Error de la media sobre las 10 repeticiones, que es lo que mide la dispersion del punto.
-sem = np.array([f['sd'] for f in filas]) / np.sqrt(10)
+sem = np.array([f['eem'] for f in filas])
 mis = np.array([f['mis'] for f in filas])
 
 # Ajustes: LQ efectivo y exponente de dosis de las malas reuniones.
@@ -79,7 +86,7 @@ ax1.plot(dd, np.exp(-a_lin * dd), color='0.55', lw=1.4, ls='--', zorder=1,
 ax1.plot(dd, np.exp(-(alpha * dd + beta * dd**2)), color='tab:blue', lw=2, zorder=2,
          label=f'LQ efectivo: {alpha:.3f}D {beta:+.4f}D$^2$')
 ax1.errorbar(D, sf, yerr=sem, fmt='o', color='tab:blue', ms=7, capsize=3, zorder=3,
-             label='modelo, 800 células/punto')
+             label='modelo, 80 células × 10 repeticiones')
 # El unico punto experimental, que es al que se ajusto q.
 ax1.plot([3.55], [0.56], marker='*', ms=18, color='tab:red', ls='none', zorder=4,
          label='único dato experimental (al que se ajustó $q$)')

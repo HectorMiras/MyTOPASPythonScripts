@@ -87,13 +87,14 @@ Verified by instrumentation, not by reading. Still open:
 `examples/I125_cellsnp_exposure.ini` is calibrated against one experimental point, SF = 0.56 at
 0 mg/mL and 3.55 Gy. **`misrejoins_at_half_lethality` (9.0, q = 0.0741) is the only quantity fitted
 to it**; everything else is measured or taken from the literature, so the single datum constrains
-exactly one degree of freedom. Confirmed at 800 cells: SF = 0.5600 +- 0.0651, standard error of the
-mean 0.0206. The fit resolves M_half only to about +- 0.5.
+exactly one degree of freedom. Confirmed on the standard sample of 80 cells x 10 repeats:
+SF = 0.5600 +- 0.024 (SEM; see "The error bar on a simulated SF" below -- it is NOT sd/sqrt(10)).
+The fit resolves M_half only to about +- 0.5.
 
 The G1/S checkpoint is set **p53-defective**: all three thresholds out of reach, so it neither kills
 nor arrests. MDA-MB-231 carries p53 R280K, and p53 -> p21 -> CDK2 inhibition *is* the G1 checkpoint,
 so arrest is the first thing such a line loses. (An earlier version kept `arrest_G1S` at 8; that was
-backwards. Correcting it leaves survival alone -- 0.5600 to 0.5550, 0.21 sigma, no refit of q -- but
+backwards. Correcting it leaves survival alone -- 0.5600 to 0.5550, well inside one SEM, no refit of q -- but
 drops the arrested population from 20.70 to 1.60 of 80.) Switching the whole cascade off introduces
 no deaths: necrosis, apoptosis and arrest are independent tests on the same DSB count, tested in that
 order, so with all three unreachable `CheckpointG1S` returns 'Continue' for ever. This is a decision
@@ -240,6 +241,38 @@ sources and for what would close the gap.
 Caution with sample size: two 6-cell runs gave f = 0.000 exactly in both models. For `standard` that
 was wrong and for `foci_cycle` right, with no way to tell them apart at that size. Do not measure
 this with fewer than a few hundred misrejoins.
+
+## The error bar on a simulated SF
+
+**`sd(all_survival_fractions) / sqrt(Nrepeats)` is the wrong error bar for comparing scenarios,
+and it was used in the results report until 2026-12-24.** It understates the uncertainty by about
+a factor of two.
+
+The repeats run over the **same** `nCells` damage directories: `tasks = [(rep, ci) for rep in
+range(Nrepeats) for ci in cell_indices]`, with `cell_indices` built once outside the loop
+(`examples/I125_cellsnp_exposure.py`). Worse, at the 3.55 Gy cap a cell's whole pool is nearly
+exhausted -- its 100 runs sum to 3.64-3.81 Gy, so reaching the cap consumes 93-98 of them. The
+repeats therefore share almost exactly the same damage and differ only in the repair, diffusion
+and fate draws. Their spread measures how precisely the model's answer is known **for that fixed
+set of cells**, and it tends to zero as repeats are added.
+
+What separates one scenario from another is that each scenario is a **different** set of 80 TOPAS
+cells, and that sampling uncertainty never cancels by repeating. Decompose it from the per-cell
+death counts the script already writes (`chronorepair_timeofdeath_*.csv`), with p_i the fraction
+of repeats in which cell i died:
+
+    var_between(true) = var(p_i) - mean(p_i(1-p_i))/Nrepeats
+    SEM^2 = var_between(true)/nCells + mean(p_i(1-p_i))/(nCells*Nrepeats)
+
+`docs/sf_error.py` does this, and `RunSingleCell`'s driver now prints it in the stats summary with
+a warning against the naive figure. Measured on the `standard` control: SEM 0.0239, of which
+cell sampling 0.0179 and model stochasticity 0.0159, against 0.0120 for sd/sqrt(10). The cell
+sampling term is the larger one, and **more repeats do not reduce it -- only more TOPAS cells
+do**. With 80 cells the floor is about 0.018 per point.
+
+Consequences already applied: the largest scenario difference falls from 1.27 to 0.85 sigma (the
+null gets stronger, since small bars inflate significance), and the dose-rate effect of
+`docs/resultados_I125_nanoparticulas.md` section 11 falls from 2.2 to 1.5 sigma.
 
 ## What counts as a colony
 

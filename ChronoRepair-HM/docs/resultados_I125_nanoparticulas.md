@@ -7,7 +7,7 @@ Resultados de ChronoDNARepair sobre el daño de TOPAS-nBio. 22 de diciembre de 2
 ## 1. Resultado principal
 
 **A dosis igualada, el modelo no distingue ninguno de los escenarios con nanopartículas
-del control.** Ninguna diferencia alcanza 1,5 σ, el signo no es monótono con la
+del control.** Ninguna diferencia alcanza 1 σ, el signo no es monótono con la
 concentración, y la agregación no cambia nada. Dos modelos de reparación distintos, calibrados
 por separado, llegan a la misma conclusión.
 
@@ -22,10 +22,11 @@ TOPAS → SDD → ChronoDNARepair, y no podrían estarlo: la cadena sólo transp
 
 ![Supervivencia por escenario](figs/fig1_sf_escenarios.png)
 
-*Figura 1. Fracción de supervivencia clonogénica a dosis igualada. 800 células por punto
-(80 células × 10 repeticiones). El panel A usa línea base cero, que es la lectura honesta de
-barras; el panel B amplía para que se vean las barras de error. Éstas son el error estándar de
-la media sobre las 10 repeticiones.*
+*Figura 1. Fracción de supervivencia clonogénica a dosis igualada. 80 células de TOPAS por punto,
+cada una propagada por 10 repeticiones de ChronoDNARepair. El panel A usa línea base cero, que es
+la lectura honesta de barras; el panel B amplía para que se vean las barras de error. Éstas son el
+error estándar de la media, que suma el muestreo de las 80 células a la estocasticidad del modelo
+(§4, «La barra de error correcta»). Generada por `docs/fig1_sf_escenarios.py`.*
 
 ---
 
@@ -37,7 +38,7 @@ la media sobre las 10 repeticiones.*
 | Fuente | I-125, decaimiento exponencial, semivida 59,39 d |
 | Irradiación | 24 h, dosis acumulada **3,55 Gy** (tope por célula) |
 | Nanopartículas | oro, 15 nm, en el citoplasma; **todas fuera del núcleo** |
-| Muestra | 80 células × 10 repeticiones = **800 células** por punto |
+| Muestra | **80 células** de TOPAS por punto, cada una × **10 repeticiones** del modelo |
 | Rejilla temporal | 0–312 h, resolución 1 h → 3 h → 12 h (89 puntos) |
 | Tiempo de duplicación | 65 h (G1 0,426 · S 0,297 · G2 0,212 · M 0,065) |
 
@@ -73,8 +74,12 @@ unidad de M½ en `standard` y ~0,08 en `foci_cycle`.*
 
 | modelo | M½ ajustado | q | SF obtenida | desviación del objetivo |
 |---|---|---|---|---|
-| `standard` | 9,0 | 0,0741 | 0,5550 ± 0,0120 | 0,21 σ |
-| `foci_cycle` | 2,3 | 0,2602 | 0,5625 ± 0,0097 | 0,26 σ |
+| `standard` | 9,0 | 0,0741 | 0,5550 ± 0,0239 | 0,21 σ |
+| `foci_cycle` | 2,3 | 0,2602 | 0,5625 ± 0,0194 | 0,13 σ |
+
+La σ de la última columna es la EEM del modelo (§4). No mide acuerdo: `q` se ajustó **a** este
+punto, así que la desviación es el residuo del ajuste. El dato experimental tiene además su propio
+± 0,06, mayor que cualquiera de las dos.
 
 **`q` no es transferible entre modelos.** `standard` empareja extremos de rotura por geometría y
 llega al instante decisivo con una mediana de 8 malas reuniones; `foci_cycle` sortea la mala
@@ -103,7 +108,7 @@ translocación. Y un dicéntrico mata de forma limpia: dos centrómeros tiran de
 dos polos en anafase, se forma un puente y la división se rompe o se bloquea. Eso sí es muerte
 reproductiva, con mecanismo.
 
-**No es lo que el modelo produce.** Contando las malas reuniones por cromosoma sobre 800 células con
+**No es lo que el modelo produce.** Contando las malas reuniones por cromosoma sobre 800 corridas de célula con
 `standard` (~6 400 eventos), sólo el **9,0 %** une extremos de cromosomas distintos: f = 0,0897 ±
 0,0037, o 0,72 intercambios por célula. Las otras nueve de cada diez emparejan **roturas vecinas del
 mismo cromosoma**, con identificadores de rotura consecutivos, separación genómica de mediana por
@@ -164,39 +169,79 @@ El detalle, las fuentes de los coeficientes y lo que haría falta para cerrar el
 
 ## 4. Supervivencia por escenario
 
+### La barra de error correcta, y la que estuvo publicada aquí hasta el 2026-12-24
+
+> **Corrección.** Hasta esta fecha las tablas de abajo daban como EEM la desviación entre las 10
+> repeticiones dividida por √10. **Eso subestima el error aproximadamente a la mitad**, y las
+> cifras de σ que acompañaban a las diferencias estaban infladas en la misma proporción.
+
+El script corre las `n_repeats` repeticiones sobre **los mismos** 80 directorios de célula
+(`examples/I125_cellsnp_exposure.py:234`, con `cell_indices` calculado una sola vez fuera del
+bucle). Y hay más: el fondo de daño de cada célula son 100 runs que suman 3,64–3,81 Gy, de modo
+que alcanzar el tope de 3,55 Gy consume **93–98 de los 100**. Las repeticiones no remuestrean el
+daño: lo comparten casi entero y difieren sólo en los sorteos de reparación, difusión y destino.
+
+Por eso `sd_repeticiones/√10` responde a la pregunta equivocada. Mide con qué precisión se conoce
+la respuesta del modelo **para ese conjunto fijo de 80 células**, y tiende a cero si se añaden
+repeticiones. Pero al comparar escenarios, cada escenario es **un conjunto de 80 células de TOPAS
+distinto**, y esa incertidumbre de muestreo no se cancela al repetir: es justo la que separa un
+escenario de otro.
+
+Se descompone con los datos que el propio script ya escribe. De
+`chronorepair_timeofdeath_*.csv` se reconstruye en cuántas repeticiones murió cada célula, lo que
+da una probabilidad de muerte por célula `p_i`; de ahí
+
+```
+var_entre_células(real) = var(p_i) − media(p_i(1−p_i)) / n_repeticiones
+EEM² = var_entre_células(real)/n_células + media(p_i(1−p_i))/(n_células·n_repeticiones)
+```
+
+Sobre el control de `standard`: las células difieren de verdad entre sí (sd 0,160 tras descontar
+el ruido binomial), el término de muestreo vale 0,0179, el de estocasticidad 0,0159, y la **EEM
+correcta es 0,0239**, frente al 0,0120 que figuraba antes. El término mayor es el que faltaba.
+Dato colateral: 78 de las 80 células mueren en alguna repetición y ninguna muere en las diez, así
+que el destino no está determinado por el daño de la célula.
+
+**Esto refuerza el resultado nulo, no lo debilita.** Las barras pequeñas inflaban la
+significación; con la buena, la mayor diferencia entre escenarios baja de 1,27 σ a 0,85 σ y todas
+quedan por debajo de 1 σ.
+
+El cálculo está en `docs/sf_error.py`, y el script de producción lo imprime ahora en el resumen
+junto al aviso de no usar `sd/√n`. Las dos implementaciones se comprobaron por separado sobre la
+misma corrida y coinciden cifra a cifra.
+
 ### `standard` (q = 0,0741)
 
 | escenario | SF ± EEM | dosis (Gy) | divisiones/célula | sin dividir | muertes |
 |---|---|---|---|---|---|
-| control | 0,5550 ± 0,0120 | 3,527 | 1,85 | 338 | 356 |
-| cell1 disperso | 0,5813 ± 0,0168 | 3,530 | 1,91 | 325 | 335 |
-| cell1 agregado | 0,5763 ± 0,0147 | 3,529 | 1,94 | 322 | 339 |
-| cell5 disperso | 0,5375 ± 0,0161 | 3,521 | 1,82 | 359 | 370 |
-| cell5 agregado | 0,5537 ± 0,0239 | 3,525 | 1,86 | 342 | 357 |
+| control | 0,5550 ± 0,0239 | 3,527 | 1,85 | 338 | 356 |
+| cell1 disperso | 0,5813 ± 0,0197 | 3,530 | 1,91 | 325 | 335 |
+| cell1 agregado | 0,5763 ± 0,0239 | 3,529 | 1,94 | 322 | 339 |
+| cell5 disperso | 0,5375 ± 0,0237 | 3,521 | 1,82 | 359 | 370 |
+| cell5 agregado | 0,5537 ± 0,0188 | 3,525 | 1,86 | 342 | 357 |
 
 ### `foci_cycle` (q = 0,2602)
 
 | escenario | SF ± EEM | dosis (Gy) | divisiones/célula | sin dividir | muertes |
 |---|---|---|---|---|---|
-| control | 0,5625 ± 0,0097 | 3,527 | 1,92 | 334 | 350 |
-| cell1 disperso | 0,5675 ± 0,0100 | 3,530 | 1,92 | 331 | 346 |
-| cell1 agregado | 0,5850 ± 0,0117 | 3,529 | 2,03 | 320 | 332 |
-| cell5 disperso | 0,5662 ± 0,0164 | 3,521 | 1,94 | 344 | 347 |
-| cell5 agregado | 0,5813 ± 0,0183 | 3,525 | 1,99 | 325 | 335 |
+| control | 0,5625 ± 0,0194 | 3,527 | 1,92 | 334 | 350 |
+| cell1 disperso | 0,5675 ± 0,0197 | 3,530 | 1,92 | 331 | 346 |
+| cell1 agregado | 0,5850 ± 0,0219 | 3,529 | 2,03 | 320 | 332 |
+| cell5 disperso | 0,5662 ± 0,0228 | 3,521 | 1,94 | 344 | 347 |
+| cell5 agregado | 0,5813 ± 0,0214 | 3,525 | 1,99 | 325 | 335 |
 
 ### Diferencias respecto al control
 
 | escenario | `standard` | `foci_cycle` |
 |---|---|---|
-| cell1 disperso | +0,0263 (1,27 σ) | +0,0050 (0,36 σ) |
-| cell1 agregado | +0,0213 (1,12 σ) | +0,0225 (1,48 σ) |
-| cell5 disperso | **−0,0175** (0,87 σ) | +0,0037 (0,19 σ) |
-| cell5 agregado | −0,0013 (0,05 σ) | +0,0188 (0,91 σ) |
+| cell1 disperso | +0,0263 (0,85 σ) | +0,0050 (0,18 σ) |
+| cell1 agregado | +0,0213 (0,63 σ) | +0,0225 (0,77 σ) |
+| cell5 disperso | **−0,0175** (0,52 σ) | +0,0037 (0,12 σ) |
+| cell5 agregado | −0,0013 (0,04 σ) | +0,0188 (0,65 σ) |
 
 Tres observaciones:
 
-1. **Ninguna diferencia llega a 1,5 σ.** Con 800 células por punto, el modelo no resuelve ningún
-   efecto.
+1. **Ninguna diferencia llega a 1 σ.** La mayor es +0,85 σ. El modelo no resuelve ningún efecto.
 2. **El signo no es monótono con la concentración** y ni siquiera coincide entre modelos: en
    `cell5 disperso`, `standard` da un efecto negativo y `foci_cycle` positivo. Esto es la firma
    del ruido, no de un efecto débil.
@@ -241,7 +286,7 @@ que su contribución al espectro de daño nuclear se diluye en la del fondo de I
 
 ![Causas de muerte](figs/fig4_causas.png)
 
-*Figura 4. Mecanismo que resuelve cada muerte, sobre 800 células.*
+*Figura 4. Mecanismo que resuelve cada muerte, sobre las 800 corridas de célula (80 × 10).*
 
 | modelo | catástrofe mitótica | apoptosis (umbral DSB) | necrosis |
 |---|---|---|---|
@@ -270,11 +315,15 @@ en G2/M todavía alcanza.
 | Malas reuniones en el paso decisivo | mediana 8 | mediana 2 |
 | q calibrada | 0,0741 | 0,2602 |
 | Recorrido de SF entre escenarios | 0,0438 | **0,0225** |
-| EEM medio | 0,0167 | **0,0132** |
+| EEM medio | 0,0220 | 0,0210 |
 | Muertes | 100 % catástrofe mitótica | ~62 % CM, ~38 % apoptosis |
 
-**`foci_cycle` es menos ruidoso**: la mitad de recorrido entre escenarios y menor error estándar
-en cuatro de los cinco. Eso hace su resultado negativo algo más convincente.
+**`foci_cycle` es algo menos ruidoso**, pero menos de lo que parecía. Con la EEM corregida (§4)
+los dos modelos quedan casi igualados —0,0220 frente a 0,0210, con `foci_cycle` por debajo en
+tres de los cinco escenarios, empatado en uno y por encima en otro—, porque el término dominante
+es el muestreo de las 80 células de TOPAS, que es **el mismo daño para ambos modelos**. Lo que sí
+se mantiene es la mitad de recorrido de SF entre escenarios, y es eso, no la barra de error, lo
+que hace su resultado negativo algo más convincente.
 
 > ### El modelo mueve más que el escenario
 >
@@ -293,7 +342,7 @@ Lo que este trabajo **no** demuestra, por orden de importancia.
 con 65 h de duplicación necesitan log₂(50) = 5,6 divisiones, o 367 h. La rejilla termina en 312 h
 y permite como mucho 4,8 divisiones (~28 células).
 
-En la práctica se queda aún más corta. La media sobre las 800 células es de 1,85–2,03 divisiones,
+En la práctica se queda aún más corta. La media sobre las 800 corridas de célula es de 1,85–2,03 divisiones,
 pero esa media incluye a las muertas: entre 320 y 359 células no se dividen nunca, y son
 esencialmente las que mueren. Repartiendo el total entre los ~444 supervivientes del control
 `standard` resulta **como mucho 3,3 divisiones por superviviente**, es decir colonias de **unas 10
@@ -362,7 +411,9 @@ Para reproducir, desde `ChronoRepair-HM/examples/`:
 En cada corrida se cambió únicamente `damage_path` y `output_subdir`. Todo lo demás, `q` incluida,
 quedó congelado entre escenarios.
 
-Datos de la figura 3 en `docs/figs/complexity_distribution.csv`.
+Datos de la figura 3 en `docs/figs/complexity_distribution.csv`. Las figuras 1 y 5 las generan
+`docs/fig1_sf_escenarios.py` y `docs/fig5_curva_dosis.py`, que toman las barras de error de
+`docs/sf_error.py`.
 El modelo de destino celular está descrito en [`modelo_destino_celular.md`](modelo_destino_celular.md).
 
 ---
@@ -379,19 +430,19 @@ a nada** — sale del daño de TOPAS y de la cinética del modelo.
 
 ![Curva de dosis predicha](figs/fig5_curva_dosis.png)
 
-*Figura 5. Izquierda: supervivencia predicha, 800 células por punto, con el único dato experimental
+*Figura 5. Izquierda: supervivencia predicha, 80 células × 10 repeticiones por punto, con el único dato experimental
 marcado. Derecha: malas reuniones por célula en log-log, con las pendientes de referencia lineal y
 cuadrática. Generada por `docs/fig5_curva_dosis.py`.*
 
 | semana | dosis nominal (Gy) | dosis leída (Gy) | SF predicho |
 |---|---|---|---|
-| 0 | 3,55 | 3,527 | 0,5550 ± 0,0380 |
-| 2 | 3,02 | 3,001 | 0,5963 ± 0,0562 |
-| 4 | 2,56 | 2,537 | 0,6438 ± 0,0337 |
-| 8 | 1,85 | 1,827 | 0,7513 ± 0,0555 |
-| 12 | 1,33 | 1,308 | 0,8012 ± 0,0665 |
-| 16 | 0,96 | 0,940 | 0,8512 ± 0,0505 |
-| 20 | 0,69 | 0,670 | 0,8912 ± 0,0522 |
+| 0 | 3,55 | 3,527 | 0,5550 ± 0,0239 |
+| 2 | 3,02 | 3,001 | 0,5963 ± 0,0211 |
+| 4 | 2,56 | 2,537 | 0,6438 ± 0,0217 |
+| 8 | 1,85 | 1,827 | 0,7513 ± 0,0196 |
+| 12 | 1,33 | 1,308 | 0,8012 ± 0,0182 |
+| 16 | 0,96 | 0,940 | 0,8512 ± 0,0170 |
+| 20 | 0,69 | 0,670 | 0,8912 ± 0,0137 |
 
 La serie se corre variando **únicamente** `maximum_dose_Gy` en
 `examples/I125_cellsnp_exposure_standard.ini`. El script deriva la tasa inicial de la dosis entregada
@@ -427,9 +478,9 @@ directa del exponente 1: si las malas reuniones van como D y la letalidad es `1-
 
 ### Dos avisos de diseño
 
-En todo el rango la supervivencia sólo va de 0,89 a 0,56, y las barras del modelo ya son de
-±0,04-0,07. **Para distinguir una pendiente de otra hace falta precisión experimental mejor que eso
-en cada punto**, lo que hace imprescindible la eficiencia de siembra semanal con su control sin
+En todo el rango la supervivencia sólo va de 0,89 a 0,56, y las barras del modelo son de
+±0,014-0,024 por punto (EEM corregida, §4). **Para distinguir una pendiente de otra hace falta
+precisión experimental comparable en cada punto**, lo que hace imprescindible la eficiencia de siembra semanal con su control sin
 irradiar: veinte semanas son veinte pases distintos, y la deriva biológica entraría disfrazada de
 efecto de dosis. Los puntos de dosis baja, con SF ~0,9, son los que menos discriminan; si hay que
 recortar semanas, conviene recortar por ese extremo.
@@ -456,11 +507,11 @@ modelo, que es su premisa entera y que un punto único no puede contrastar en ab
 
 | semana | exposición | tasa relativa | SF predicho | malas reuniones | intercromosómicas |
 |---|---|---|---|---|---|
-| 0 | 24,0 h | 1,00× | 0,5550 ± 0,0380 | 8,03 | 0,72 |
-| 4 | 33,3 h | 0,72× | 0,5650 ± 0,0624 | 7,71 | 0,64 |
-| 8 | 46,1 h | 0,52× | 0,5912 ± 0,0548 | 7,70 | 0,51 |
-| 12 | 63,9 h | 0,38× | 0,5950 ± 0,0554 | 7,32 | 0,40 |
-| 16 | 88,5 h | 0,27× | 0,6038 ± 0,0573 | 6,92 | 0,41 |
+| 0 | 24,0 h | 1,00× | 0,5550 ± 0,0239 | 8,03 | 0,72 |
+| 4 | 33,3 h | 0,72× | 0,5650 ± 0,0213 | 7,71 | 0,64 |
+| 8 | 46,1 h | 0,52× | 0,5912 ± 0,0238 | 7,70 | 0,51 |
+| 12 | 63,9 h | 0,38× | 0,5950 ± 0,0226 | 7,32 | 0,40 |
+| 16 | 88,5 h | 0,27× | 0,6038 ± 0,0217 | 6,92 | 0,41 |
 
 Se corre variando **únicamente** `irradiation_time_h`; el script deriva la tasa inicial de la dosis
 entregada y el tiempo de exposición, así que la dosis leída queda clavada en 3,527 Gy en los cinco
@@ -468,7 +519,7 @@ puntos.
 
 ### El modelo sí tiene efecto de tasa, y vive entero en el 9 %
 
-**+8,6 % de supervivencia al bajar la tasa 3,7 veces** (0,5550 → 0,6025, 2.2 σ). Pero el reparto
+**+8,6 % de supervivencia al bajar la tasa 3,7 veces** (0,5550 → 0,6025, **1,5 σ**). Pero el reparto
 es lo informativo: las malas reuniones totales bajan un 13,8 %, mientras que **las intercromosómicas
 bajan un 43 %** (0,72 → 0,41) y la propia fracción `f` cae de 0,090 a 0,059.
 
@@ -512,9 +563,18 @@ que pretendía confundir.
 
 ### Aviso de potencia estadística
 
-El efecto predicho, +0,05 de SF sobre 0,55, está a 2.2 σ **con 800 células simuladas por punto**.
-Un experimento tiene que resolver una diferencia de ese tamaño para pronunciarse, y las barras del
-modelo ya son de ±0,04-0,06 entre repeticiones. Conviene dimensionar el número de placas por punto
-contra esa cifra antes de empezar, y concentrar el esfuerzo en los **extremos** del brazo —24 h y la
-exposición más larga que el calendario permita—, que es donde la señal es mayor, en vez de repartirlo
-entre puntos intermedios.
+El efecto predicho, +0,05 de SF sobre 0,55, está a **1,5 σ** con 80 células simuladas por punto y
+la EEM corregida de §4 (±0,022 por punto, σ de la diferencia 0,032). Es decir que **ni siquiera la
+simulación resuelve limpiamente su propia predicción**, y conviene decirlo antes de diseñar nada.
+
+Esto tiene dos lecturas, y las dos importan:
+
+- **Para el experimento**, la diferencia a resolver es de 0,05 en SF sobre un valor de 0,55, con
+  la precisión experimental y no la del modelo. Hay que dimensionar las placas por punto contra
+  esa cifra, y concentrar el esfuerzo en los **extremos** del brazo —24 h y la exposición más
+  larga que el calendario permita—, donde la señal es mayor, en vez de repartirlo entre puntos
+  intermedios.
+- **Para la simulación**, la forma de afinar la predicción **no es añadir repeticiones**, porque
+  el término dominante del error es el muestreo de las 80 células de TOPAS y ése no baja al
+  repetir. Hace falta **más células de TOPAS**. Con 80 el suelo de la EEM está en ~0,018 por
+  punto, haga lo que haga ChronoDNARepair.
