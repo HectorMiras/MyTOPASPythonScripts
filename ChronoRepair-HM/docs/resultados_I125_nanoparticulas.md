@@ -126,6 +126,15 @@ de `q` está dando, por una ruta equivocada, aproximadamente la letalidad correc
 ocho lesiones mayormente inocuas una mortalidad que pertenece a 0,72, y la aritmética de
 `1-(1-q)^M` hace que el total cuadre.
 
+> **Aviso sobre el 0,576: es una inferencia, no una medida ni un valor publicado.** Lo medido son
+> `q = 0,0741` (ajustado al control), las 8,03 malas reuniones y las 0,72 intercromosómicas por
+> célula. El 0,576 sale de **suponer** que toda la letalidad que el modelo produce pertenece en
+> realidad a los intercambios y ninguna a las deleciones, y de redistribuirla sobre ellos. Esa
+> suposición es el argumento de esta sección, no un resultado independiente de él, así que la cifra
+> no puede usarse después como si confirmara el argumento. Tampoco está contrastada contra ninguna
+> letalidad por aberración de la literatura. Vale como orden de magnitud —y que caiga cerca de 0,5
+> en lugar de 0,05 o de 5 es lo único que se le pide—, no como parámetro.
+
 De ahí salen dos lecturas opuestas, y hay que quedarse con las dos:
 
 - **El modelo no está roto, está mal etiquetado.** Reproduce el control y responde de forma sensata
@@ -143,7 +152,8 @@ Hay además un déficit citogenético que esto deja medido: los 0,72 intercambio
 **0,180 ± 0,007 dicéntricos**, frente a los ~0,35-0,70 por célula que los coeficientes publicados dan
 a esta dosis y protracción. Un factor 1,9-3,9 **de menos**, no de más. Y da una predicción con filo:
 si se implementara el fallo de unión de roturas aisladas y los dicéntricos subieran a esa banda, con
-una letalidad por intercambio de 0,58 el extremo bajo (0,35) reproduce el control casi clavado
+una letalidad por intercambio de 0,58 —el valor inferido más arriba, con la salvedad que lleva—
+el extremo bajo (0,35) reproduce el control casi clavado
 (SF = 0,548) y el alto (0,70) lo hunde a 0,30. **El extremo bajo de la banda publicada es compatible
 con el control sin reajustar nada; el alto no.** Se comprueba sin tocar `q`.
 
