@@ -202,24 +202,33 @@ intra-chromosomal). `CustomSimulator.RunSingleCell` returns both as `misrepair_i
 `misrepair_unknownchromosome` alongside `misrepair_total`, and the stats summary prints the fraction
 and the dicentric yield it implies. Both counters are **purely additive**: no random number is drawn
 and nothing branches on them, verified by running 6 cells with identical seeds from the previous
-commit — the two summaries are identical line by line apart from the new block.
+commit — the two summaries are identical line by line apart from the new block. The 800-cell runs
+also reproduce the calibrated SF exactly (0.5550 and 0.5625), so they double as a regression test.
 
-**Measured with `standard`, 20 cells, 185 misrejoins: only 7.0% join ends from different
-chromosomes** (0.65 per cell, f = 0.070 +- 0.019). Instrumenting one cell shows why: the misrejoins
+**Measured with `standard`, 800 cells, ~6400 misrejoins: only 9.0% join ends from different
+chromosomes** (0.72 per cell, f = 0.0897 +- 0.0037). Instrumenting one cell shows why: the misrejoins
 pair *neighbouring* DSB on the same chromosome, with consecutive break ids, a median genomic
 separation below 0.001 Mbp and spatial distances of 23-620 nm, each pair appearing twice as the two
 reciprocal junctions. That is an interstitial deletion, not an exchange. With sigma = 0.25 um and
 ~0.24 um of diffusion over the whole run, pairing only reaches immediate neighbours, and TOPAS's
 nuclear geometry puts those on the same chromosome.
 
-Two things follow. The implied dicentric yield is 0.16 +- 0.045 per cell against a published
+**`foci_cycle` gives f = 0.000 exactly**, 0 of 1336 misrejoins over 800 cells, and that is
+structural, not statistical: `RepairThroughCycle` draws misrepair per focus with
+`pMisrepair * complexity/2` without looking at which ends formed it, so 61 of 68 instrumented
+misrejoins carry the **same `DSBid`** — the correct pair flagged as failed. What that model calls a
+misrejoin is MEDRAS-style repair failure in disguise, minus the 13.48% reassignment to another
+chromosome that makes MEDRAS's version produce dicentrics.
+
+Two things follow. The implied dicentric yield is 0.180 +- 0.007 per cell against a published
 0.35-0.70 at this dose and protraction, so the model has a factor 2-4 **too few** exchanges, not too
 many. And `p_lethal_misrepair` is not a probability that an exchange is lethal: 93% of what it acts
 on are small interstitial deletions. See `docs/comparativa_chronorepair_medras_damaris.md` for the
 sources and for what would close the gap.
 
-Caution with sample size: two 6-cell runs gave f = 0.000 exactly, which is consistent with 0.07 and
-looks like a structural zero. Do not measure this with fewer than a few hundred misrejoins.
+Caution with sample size: two 6-cell runs gave f = 0.000 exactly in both models. For `standard` that
+was wrong and for `foci_cycle` right, with no way to tell them apart at that size. Do not measure
+this with fewer than a few hundred misrejoins.
 
 ## What counts as a colony
 

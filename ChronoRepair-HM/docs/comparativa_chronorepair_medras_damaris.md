@@ -688,7 +688,7 @@ intercromosómica que P0 mediría:
 
 | `f` | dicéntricos/célula = (8/2)·f·0,5 | frente al objetivo 0,35–0,7 |
 |---|---|---|
-| **0,070 medida** | **0,16** | **el valor real del modelo, ver abajo** |
+| **0,0897 medida** | **0,18** | **el valor real de `standard`, ver abajo** |
 | 0,15 | 0,30 | algo por debajo |
 | **0,25** | **0,50** | **dentro** |
 | 0,33 | 0,66 | dentro, en el borde alto |
@@ -697,7 +697,7 @@ intercromosómica que P0 mediría:
 
 El modelo caería dentro del rango publicado si `f` estuviera entre ~0,18 y ~0,34, y la hipótesis de
 §5.5, «en torno a un tercio», está justo en el borde superior de esa ventana. Ésa era la predicción.
-**Medida, `f` resulta ser 0,070 ± 0,019**, de modo que ni la conjetura de un exceso de factor 3 o 4 de
+**Medida sobre 800 células, `f` resulta ser 0,0897 ± 0,0037**, de modo que ni la conjetura de un exceso de factor 3 o 4 de
 la primera versión de este documento ni la hipótesis de §5.5 se sostienen: lo que hay es un *déficit*
 de intercambios. El detalle, en los tres apartados siguientes.
 
@@ -715,30 +715,54 @@ Tres salvedades sobre el objetivo, que no lo invalidan pero sí lo ensanchan:
   reconstruye el cariotipo; mi factor 2 es la aproximación de libro. **Ese es, de paso, un argumento
   a favor de P4 frente a una conversión a mano.**
 
-#### Resultado de la prueba: **f = 0,070 ± 0,019**, un factor 2-4 de intercambios *de menos*
+#### Resultado de la prueba: **f = 0,0897 ± 0,0037**, un factor 2-4 de intercambios *de menos*
 
-El contador está implementado (`running.py`, `_RegisterMisrepair`) y medido. El resultado es negativo,
-pero **en la dirección contraria a la que yo había conjeturado**: no sobran intercambios, faltan.
+El contador está implementado (`running.py`, `_RegisterMisrepair`) y medido sobre **800 células con
+cada modelo de reparación**, con la configuración calibrada intacta. El resultado es negativo, pero
+**en la dirección contraria a la que yo había conjeturado**: no sobran intercambios, faltan.
 
-*Medido* con `standard` sobre los ficheros de daño reales, 20 células, 185 malas reuniones:
-
-| | |
-|---|---|
-| malas reuniones por célula | 9,25 (coherente con la mediana de 8 ya documentada) |
-| de ellas, entre cromosomas distintos | 0,65 por célula, **13 de 185** |
-| fracción intercromosómica | **f = 0,070 ± 0,019** (error de Poisson sobre 13) |
-| dicéntricos implicados = (intercrom./2)·0,5 | **0,16 ± 0,045 por célula** |
-| objetivo publicado | 0,35-0,70 por célula |
-| **discrepancia** | **el modelo da un factor 2,2-4,3 MENOS** |
+| | `standard` | `foci_cycle` |
+|---|---|---|
+| supervivencia (control) | 0,5550 ± 0,0380 | 0,5625 ± 0,0306 |
+| malas reuniones por célula | 8,03 | 1,67 |
+| de ellas, entre cromosomas distintos | 0,72 | **0,00** |
+| fracción intercromosómica | **f = 0,0897 ± 0,0037** | **f = 0,000** (0 de 1336) |
+| dicéntricos implicados = (intercrom./2)·0,5 | **0,180 ± 0,007** por célula | **0,00** |
+| objetivo publicado | 0,35-0,70 | 0,35-0,70 |
+| **discrepancia** | **factor 1,9-3,9 MENOS** | **no produce ninguno** |
 
 Ninguna mala reunión quedó sin clasificar por falta de `ChromosomeID`, así que no hay recuento
-perdido. La ventana de paso que la tabla anterior pedía era f ∈ [0,18, 0,34]; el modelo da 0,07.
+perdido por ningún lado. La ventana de paso que la tabla anterior pedía era f ∈ [0,18, 0,34]; el
+modelo que sostiene los resultados da 0,09, la mitad del borde inferior.
 
-**Aviso metodológico, porque me pasó.** Las dos primeras tandas, de 6 células cada una (42 malas
-reuniones con `standard`, 7 con `foci_cycle`), dieron **f = 0,000** exacto, y estuve a punto de
-escribir que el modelo no produce ningún intercambio intercromosómico. Con 13 eventos esperados por
-cada 185 malas reuniones, 42 dan una expectativa de 3 y es perfectamente posible sacar cero. La
-muestra de 6 células no servía para medir esto.
+Las dos corridas sirven además de **prueba de regresión**: misma configuración y mismas semillas que
+las calibraciones publicadas, y los dos SF salen **idénticos** a 0,5550 y 0,5625. Nada de lo hecho
+estos días ha movido la física.
+
+**Aviso metodológico, porque me pasó.** Las dos primeras tandas, de 6 células cada una, dieron
+f = 0,000 exacto en los dos modelos, y estuve a punto de escribir que ninguno produce intercambios.
+Con 42 malas reuniones y una expectativa de 4, sacar cero es corriente. Esto no se mide con menos de
+unos cientos de eventos — y nótese que en `foci_cycle` el cero resultó ser verdadero, lo que hace la
+trampa peor: la muestra pequeña daba la respuesta correcta para un modelo y falsa para el otro, sin
+forma de distinguirlos.
+
+#### Por qué `foci_cycle` da exactamente cero
+
+Cero entre 1 336 malas reuniones no es estadística, es estructura, y la causa está en el código.
+`RepairThroughCycle` sortea la mala reunión por foco con `pMisrepair · complejidad/2`
+(`processes.py:256-362`) **sin mirar qué par de extremos formó el foco**. Instrumentando 40 células
+de ese modelo, 68 malas reuniones: **61 de 68, el 90 %, tienen el mismo `DSBid`**, es decir son la
+pareja *correcta* marcada como fallida. Las 7 restantes emparejan roturas vecinas del mismo
+cromosoma, con separación genómica nula.
+
+Es decir: lo que `foci_cycle` llama mala reunión no es un emparejamiento erróneo en absoluto, sino
+**un fallo de unión al modo de MEDRAS, en versión encubierta** — justo el mecanismo P3 que a
+`standard` le falta. Sólo que sin la pieza que lo hace citogenéticamente útil: MEDRAS reasigna el
+13,48 % de sus fallos a *otro cromosoma* (`repairFailureLocation`, `misrepaircalculator.py:144`),
+mientras que aquí el extremo fallido se queda donde estaba. De ahí el cero exacto.
+
+Esto reordena lo que hay que hacer con `foci_cycle`: no le falta un mecanismo nuevo, le falta la
+reasignación espacial de uno que ya tiene.
 
 #### Qué lesión produce el modelo, entonces
 
@@ -765,14 +789,14 @@ intersticial pequeña, y los intercambios intercromosómicos son el 7 % residual
 
 1. **P4 por sí solo dejaría la letalidad muy por debajo de la observada.** `analyzeAberrations`
    declara inviable a la célula sólo si hay multicéntricos, anillos o fragmentos excedentes. Con
-   0,16 intercambios intercromosómicos por célula y la mayoría de las deleciones por debajo del
+   0,18 intercambios intercromosómicos por célula y la mayoría de las deleciones por debajo del
    megabase, el criterio de aberraciones marcaría inviables a muy pocas células: sustituir `q` por él
    **tal cual** subiría mucho la supervivencia. No-go para P4 como pieza suelta.
 2. **El orden vuelve a cambiar, y esta vez por una razón de fondo: P3 no es sólo «antes de P4 para
    que los números sean transferibles», es la fuente que al modelo le falta.** El fallo de unión de
    MEDRAS reasigna explícitamente el 13,48 % de los fallos a **otro cromosoma**
    (`repairFailureLocation`, `misrepaircalculator.py:144`), y de ahí salen sus dicéntricos a tasa de
-   dosis baja, donde el emparejamiento binario casi no actúa. Nuestro déficit de un factor 2-4 es
+   dosis baja, donde el emparejamiento binario casi no actúa. Nuestro déficit de un factor 1,9-3,9 es
    justo del tamaño que ese mecanismo tendría que cubrir — lo que hace de P3 una predicción
    comprobable y no un parche: añadirlo debería llevar los dicéntricos a la banda publicada *sin*
    tocar `q`.
@@ -957,12 +981,15 @@ Lo que **no** he comprobado, y por tanto no debe leerse como verificado:
   supuesta— está en su resumen.
 - **De MEDRAS 2017 sólo he leído el resumen** (los R² y el número de experimentos). De MEDRAS 2016 he
   leído el texto completo.
-- **Los dos lados ya están (2026-12-24), pero el del modelo con poca estadística.** `f = 0,070 ±
-  0,019` sale de **20 células y 185 malas reuniones**, con 13 eventos intercromosómicos; el error es
-  de recuento y la cifra no soporta más de dos decimales. Una tanda de 800 células, que es el tamaño
-  con el que se publican los SF, lo dejaría en ±0,003. Antes de citar el factor 2,2-4,3 como
-  resultado conviene repetirlo ahí, y con `foci_cycle` también, que aquí no se ha medido con
-  estadística suficiente (7 malas reuniones en 6 células).
+- **Los dos lados ya están y con estadística suficiente (2026-12-24).** `f = 0,0897 ± 0,0037` sale
+  de 800 células y ~6 400 malas reuniones con `standard`, y el cero de `foci_cycle` de 1 336. Lo que
+  sigue sin medirse es el efecto de P3 sobre esas cifras, que es la predicción que haría falsable la
+  propuesta: añadir el fallo de unión aislada debería llevar los dicéntricos a la banda publicada
+  **sin tocar `q`**, y eso no está comprobado.
+- **El objetivo de 0,35-0,70 es de linfocitos humanos normales**, no de una línea aneuploide, y los
+  dicéntricos se puntúan en la primera mitosis mientras que nuestro recuento es acumulado sobre toda
+  la corrida. La comparación es de orden de magnitud entre tipos celulares distintos, no una
+  igualdad, y el factor 2-4 hay que leerlo con ese margen encima.
 - **Las dos cifras protraídas son aritmética mía, no valores publicados.** El 0,35–0,46 es αD con los
   coeficientes de Vinnikov y Maznyk; el 0,46–0,68 añade el factor de Lea-Catcheside con los tiempos
   de reunión de Liniecki et al. Ninguno de los dos artículos publica un rendimiento a 3,55 Gy en 24 h:
