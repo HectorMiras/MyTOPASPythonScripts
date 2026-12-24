@@ -310,6 +310,26 @@ complejidad.** Esto es lo que hace que aplicar ChronoDNARepair no sea redundante
 sin el modelo, el nulo se quedaría en «mismo número y misma complejidad», que es estrictamente
 menos.
 
+### Y lo sostienen los dos modelos, no uno
+
+Conviene no estrechar esta conclusión más de la cuenta. **`foci_cycle` también empareja por
+proximidad**: `RepairThroughCycle` (`processes.py:304`) forma sus focos con
+`GetFociFormationProbability`, que es `exp(−d²/2σ²)` con el mismo σ = 0,25 µm
+(`processes.py:314` → `555`). Qué extremos acaban juntos en un foco depende de la distancia igual
+que en `standard`, de modo que un daño espacialmente más correlacionado movería también su
+supervivencia. Que `foci_cycle` dé nulo en los cinco escenarios (§4) **corrobora el punto
+espacial**, por la vía de la SF y desde una calibración independiente.
+
+Lo que `foci_cycle` **no** puede aportar es `f`. Una vez formado el foco sortea el fallo con
+`pMisrepair × complejidad/2` sin mirar qué extremos lo componen, así que su `f` es cero
+estructural (§3). Eso afecta a la identidad cromosómica del fallo, no a la sensibilidad espacial
+del modelo entero, y es la razón de no tabular sus malas reuniones por escenario: serían ceros por
+construcción, que se leerían mal.
+
+Resumiendo el reparto: la **cantidad y la complejidad** las establece la figura 3 sin necesidad de
+ningún modelo de reparación; la **disposición espacial**, los dos modelos; y el **desglose por
+cromosoma**, sólo `standard`.
+
 **A dosis igualada las nanopartículas no cambian ni el número de DSB ni el espectro de
 complejidad.** Esto explica el resultado negativo por completo, y lo explica *antes* de llegar a
 ChronoDNARepair.

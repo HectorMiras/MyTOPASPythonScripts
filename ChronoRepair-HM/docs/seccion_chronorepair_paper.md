@@ -130,7 +130,10 @@ El manuscrito da por buena una colonia por superviviente, y eso ahora sabemos qu
 - **Los dos modelos de reparación en la figura.** Uno en la figura y el otro en una frase. El
   segundo estuvo no funcional hasta el 2026-12-22 y su estado sigue siendo «untested, not
   validated»: ponerlo en una figura lo eleva por encima de lo que la evidencia aguanta, e invita a
-  la pregunta de cuál creerse.
+  la pregunta de cuál creerse. La frase que lo menciona **no** es un adorno: ese modelo también
+  forma sus focos emparejando extremos por distancia, con el mismo σ = 0,25 µm, así que su nulo
+  es sensible a la disposición espacial del daño por una vía propia y no sólo una repetición del
+  primero.
 
 ---
 
