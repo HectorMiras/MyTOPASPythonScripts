@@ -294,8 +294,12 @@ and the SHA-256 hash of every DSB curve are unchanged.
    stay available as an option.
 4. Whether the foci models (§2.2–2.4) were used in any version with published results. In this
    copy they could not have worked.
-5. How to address the shortfall of inter-chromosomal exchanges (§4.1). One option is to reassign a
-   fraction of failed joins to another chromosome, as MEDRAS does.
+5. How to address the shortfall of inter-chromosomal exchanges (§4.1). One option is the mechanism
+   MEDRAS has and this package does not: a small fraction of *correctly* rejoined breaks fail
+   anyway (MEDRAS: 1.46 %), and the ends are relocated to a fresh genomic position, which falls on
+   another chromosome 13.48 % of the time and otherwise gives an intra-chromosomal deletion. This
+   is the only route to lethality that does not require two DSBs to meet in space, which is what
+   matters at the 0.15 Gy/h of the I-125 case.
 
 **Testing**: there is no automated test suite. The unit tests mentioned in the commit records were
 run ad hoc and were never added to the repository.
