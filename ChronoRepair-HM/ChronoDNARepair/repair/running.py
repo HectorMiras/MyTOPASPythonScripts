@@ -11,6 +11,7 @@ from copy import deepcopy, copy
 
 from ChronoDNARepair.repair import tracking, output, processes
 from ChronoDNARepair.induction.damage import DamageToDNA
+from ChronoDNARepair.repair import aberrations as aberrationmodel
 
 import random
 import os
@@ -235,6 +236,11 @@ class RunManager:
         # populated when reassignChromosomeOnFailure is on. -- HM
         self.nDeclaredFailureMisrepair = 0
         self.nDeclaredFailureInterChromosome = 0
+        # Karyotype classification ('aberrations' mode). _aberrationCache keys on how much has
+        # happened, so the reconstruction is redone only when the junction set has actually
+        # changed, not at every one of the ~300 steps. -- HM
+        self.aberrationCounts = None
+        self._aberrationCache = None
 
     def InitializeNewRun(self):
         self.betracks = []
@@ -264,6 +270,14 @@ class RunManager:
                                 newBeTrack.ChromosomeID = iCh
                                 newBeTrack.BasePairID = iBp
                                 newBeTrack.StrandID = iCo
+                                # Which cut this end belongs to. DSBid alone does NOT identify one:
+                                # the damage map is rebuilt as the protracted exposure accumulates
+                                # and its counter restarts, so over a run the same (chromosome,
+                                # DSBid) is reused -- measured on one cell, groups of up to 14 ends.
+                                # Adding the admission time makes it unique: 2 ends in every one of
+                                # 159 groups, in that same cell. Purely additive, nothing reads it
+                                # unless the aberration classification does. -- HM
+                                newBeTrack.CutId = (time, iCh, dam.DSBMap[iCh][iBp][iCo].dsbID)
                                 newBeTrack.AddNewStep(newBeStep)
                                 self.betracks.append(newBeTrack)
                                 self.trackid += 1
@@ -353,6 +367,8 @@ class RunManager:
             self.nIsolatedFailureInterChromosome = 0
             self.nDeclaredFailureMisrepair = 0
             self.nDeclaredFailureInterChromosome = 0
+            self.aberrationCounts = None
+            self._aberrationCache = None
             # (time, numDSB) for the checkpoint integration window. -- HM
             self.damageHistory = []
             # Divisions the cell actually completed, i.e. M -> G1 transitions. -- HM
@@ -550,8 +566,101 @@ class RunManager:
         self.nIsolatedFailureMisrepair += 1
         if interChrom:
             self.nIsolatedFailureInterChromosome += 1
+        self._RelocateFailedEnd(betrackB, interChrom)
         self._RegisterMisrepair(betrackA, betrackB, classifyByChromosome=False)
         return True
+
+    def _AberrationModeActive(self):
+        """Whether the karyotype has to be reconstructed at all. -- HM
+
+        Gates the extra random draws of _RelocateFailedEnd, so that with any other mode the random
+        stream is exactly what it was before this code existed.
+        """
+        cell = getattr(self, 'cell', None)
+        if cell is None:
+            return False
+        return getattr(cell.model, 'mitoticCatastropheMode', '') == 'aberrations'
+
+    def _RelocateFailedEnd(self, betrack, interChromosome):
+        """Give a failed junction's end the new locus the mechanism implies. -- HM
+
+        A rejoining failure does not leave the ends where they were: MEDRAS relocates them
+        (repairFailureLocation, misrepaircalculator.py:144), which is the step that turns a failure
+        into an exchange rather than a simple break. Only the chromosome of the new site matters for
+        the misrejoin counters, and that has already been drawn by the caller; what the karyotype
+        reconstruction needs in addition is a POSITION, because whether the result is a dicentric or
+        a translocation depends on which side of the centromere the ends fall.
+
+        The position is drawn uniformly along the destination chromosome. That is an invention, and
+        it is only made when the aberration mode is active, so no other configuration pays for it in
+        the random stream. The end keeps its own identity; the new locus is stored beside it, and
+        aberrations.EndFromTrack prefers it when present.
+
+        Note what this implies topologically, and it is MEDRAS's implication too: the destination
+        chromosome acquires a cut, one side of which is joined to the relocated end and the other
+        side of which is left free. ClassifyAberrations emits that free end.
+        """
+        if not self._AberrationModeActive():
+            return
+        sizes = getattr(getattr(self, 'damage', None), 'Chromosomesizes', None)
+        if sizes is None:
+            return
+        nChromosomes = len(sizes) - 1
+        origin = getattr(betrack, 'ChromosomeID', None)
+        if interChromosome and nChromosomes > 1:
+            destination = int(np.random.randint(1, nChromosomes + 1))
+            while destination == origin:
+                destination = int(np.random.randint(1, nChromosomes + 1))
+        else:
+            destination = origin
+        betrack.RelocatedChromosomeID = destination
+        betrack.RelocatedBasePairID = float(np.random.random() * sizes[destination] * 1e6)
+        betrack.RelocatedCutId = ('reloc', self.trackid, betrack.TrackID)
+        self.trackid += 1
+
+    def ClassifyAberrations(self):
+        """Reassemble this cell's chromosomes and count the scoreable aberrations. -- HM
+
+        Junctions are every pair the run has joined, correct rejoins included, because a correct
+        rejoin restores the chromosome and so has to be present for the reconstruction to come out
+        whole. Free ends are the break ends still unrejoined, which leave the chromosome in pieces:
+        a cell entering mitosis with an open DSB loses the acentric piece.
+
+        Cached on how much has happened, so that evaluating the checkpoint at every step costs one
+        comparison rather than a reconstruction.
+        """
+        sizes = getattr(getattr(self, 'damage', None), 'Chromosomesizes', None)
+        if sizes is None:
+            return aberrationmodel.AberrationCounts()
+        free = [b for b in self.betracks if b.GetLastStep().Status == DAMAGED]
+        key = (len(self.repairedList), len(self.misrepairedlist), len(free), len(self.betracks))
+        if self._aberrationCache == key and self.aberrationCounts is not None:
+            return self.aberrationCounts
+        karyotype = aberrationmodel.Karyotype(
+            sizes, centromerePosition=getattr(self.cell.model, 'centromerePosition', 0.5))
+        junctions = []
+        virtualFreeEnds = []
+        for pair in list(self.repairedList) + list(self.misrepairedlist):
+            endA = aberrationmodel.EndFromTrack(pair[0])
+            endB = aberrationmodel.EndFromTrack(pair[1])
+            junctions.append((endA, endB))
+            # A relocated end sits at a fresh cut on the destination chromosome, whose other side is
+            # nobody's end. Without it the reconstruction would join a chromosome to the middle of an
+            # intact one and silently lose a fragment.
+            for track, end in ((pair[0], endA), (pair[1], endB)):
+                if getattr(track, 'RelocatedChromosomeID', None) is not None:
+                    virtualFreeEnds.append(aberrationmodel.BreakEnd(
+                        end.chromosome, end.position, 1 - end.side, end.cutId))
+        if getattr(self.cell.model, 'includeResidualBreaks', True):
+            freeEnds = [aberrationmodel.EndFromTrack(b) for b in free] + virtualFreeEnds
+        else:
+            # The virtual ends stay: they are part of a junction's topology, not residual damage.
+            freeEnds = list(virtualFreeEnds)
+        self.aberrationCounts = aberrationmodel.Classify(
+            karyotype, junctions, freeEnds,
+            largeFragmentSizeMbp=getattr(self.cell.model, 'largeFragmentSizeMbp', 3.0))
+        self._aberrationCache = key
+        return self.aberrationCounts
 
     def _RegisterDeclaredFailure(self, betrackA, betrackB):
         """Reassign the chromosome of a failure the repair model declared itself. -- HM
@@ -586,6 +695,7 @@ class RunManager:
         self.nDeclaredFailureMisrepair += 1
         if interChrom:
             self.nDeclaredFailureInterChromosome += 1
+        self._RelocateFailedEnd(betrackB, interChrom)
         self._RegisterMisrepair(betrackA, betrackB, classifyByChromosome=False)
 
     def _RegisterMisrepair(self, betrackA, betrackB, classifyByChromosome=True):
@@ -756,8 +866,11 @@ class RunManager:
             dsb = self._IntegratedDSB(getattr(self.cell.model, 'checkpointIntegrationWindowG2M', 0.0),
                                       self.numDSB)
             self.numDSBAtCheckpoint = dsb
+            lethalAberrations = None
+            if getattr(self.cell.model, 'mitoticCatastropheMode', '') == 'aberrations':
+                lethalAberrations = self.ClassifyAberrations().totalAberrations
             return self.cell.CheckpointG2M(dsb, len(self.misrepairedlist), len(self.chromosomeAberrations),
-                                           self.nLethalMisrepair)
+                                           self.nLethalMisrepair, lethalAberrations)
 
     def CountCurrentDSB(self):
         self.numDSB = self.damage.numDSB

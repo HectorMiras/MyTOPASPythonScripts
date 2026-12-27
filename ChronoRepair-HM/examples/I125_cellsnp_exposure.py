@@ -622,6 +622,28 @@ if _mis_tot.sum() > 0:
                  f"fitted inside its kinetics and its proportional pairing, not ours.")
     else:
         R.append(f"  implied dicentrics per cell: {_dic:.2f} (= interchromosomal / 2 x 0.5)")
+    # --- Karyotype classification, when the run used it --------------------------------------
+    _abs = [r.get('aberrations') for r in results if r.get('aberrations') is not None]
+    if _abs:
+        _m = lambda k: float(np.mean([a[k] for a in _abs]))
+        R.append("")
+        R.append("Chromosome aberrations ('aberrations' mode), per cell at the deciding instant:")
+        R.append(f"  multicentrics {_m('multicentrics'):.2f}, rings {_m('rings'):.2f}, "
+                 f"excess acentric fragments {_m('excessFragments'):.2f}  "
+                 f"-> total {_m('totalAberrations'):.2f}")
+        R.append(f"  built from {_m('nJunctions'):.1f} junctions and {_m('nFreeEnds'):.2f} ends "
+                 f"still unrejoined, over {_m('nFragments'):.1f} chromosome fragments")
+        R.append(f"  large_fragment_mbp = {cfg.largeFragmentSizeMbp:g}, centromere_position = "
+                 f"{cfg.centromerePosition:g}, include_residual_breaks = "
+                 f"{str(cfg.includeResidualBreaks).lower()}")
+        R.append("  NOTE. In this mode q (misrejoins_at_half_lethality) is not read at all: the")
+        R.append("  verdict is the karyotype, not a draw. What takes its place is large_fragment_mbp")
+        R.append("  plus the centromere-at-midpoint assumption, so the lethality is not parameter-")
+        R.append("  free, it is parameter-IMPORTED. The survival below is therefore a prediction in")
+        R.append("  a way the other two modes' is not, and has to be reported as it comes out.")
+        R.append(f"  Multicentrics here, {_m('multicentrics'):.2f} per cell, are directly comparable")
+        R.append("  with the dicentric estimate quoted above, which is computed from the misrejoin")
+        R.append("  counters by a different route and knows nothing of this reconstruction.")
     R.append(f"  published target at {cfg.maximumDose:g} Gy over {irradiationTime/3600:g} h: ~0.35-0.70 "
              f"dicentrics+rings per cell, from the linear-quadratic coefficients of Vinnikov & "
              f"Maznyk 2013 (doi 10.1093/rpd/ncs200) with the quadratic term reduced for protraction")

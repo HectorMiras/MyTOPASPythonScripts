@@ -104,12 +104,17 @@ class CellEvolution:
         else:
             return 'Continue'
 
-    def CheckpointG2M(self, remainingdsb, misrepaired, chromosomeAberrations, lethalMisrepair=None):
+    def CheckpointG2M(self, remainingdsb, misrepaired, chromosomeAberrations, lethalMisrepair=None,
+                      lethalAberrations=None):
         """The G2/M checkpoint.
 
         lethalMisrepair is how many of the cell's misrejoins have already been drawn as lethal. It
         is read only when the model is in 'per_misrejoin' mode, and is optional so that every
         existing caller keeps working unchanged. -- HM
+
+        lethalAberrations is how many scoreable aberrations the cell's reassembled karyotype carries
+        (multicentrics + rings + excess acentric fragments). Read only in 'aberrations' mode, and
+        optional for the same reason. -- HM
         """
         if chromosomeAberrations > 0:
             return 'Apoptosis'
@@ -133,6 +138,17 @@ class CellEvolution:
                     "lethalMisrepair, so the per-misrejoin draws are not being tracked. Either pass "
                     "the number of misrejoins drawn as lethal, or use mode 'per_mitosis'.")
             return 'MitoticCatastrophe' if lethalMisrepair > 0 else 'Continue'
+        if self.model.mitoticCatastropheMode == 'aberrations':
+            # No draw at all: the karyotype either carries a lethal rearrangement or it does not.
+            # The verdict keeps the label 'MitoticCatastrophe' so that the output machinery and the
+            # cause strings stay unchanged, and because the label already named a mechanism rather
+            # than a modality of death: an aberrant mitosis that goes on to die some other way.
+            if lethalAberrations is None:
+                raise ValueError(
+                    "mitoticCatastropheMode is 'aberrations' but CheckpointG2M was called without "
+                    "lethalAberrations, so the karyotype is not being classified. Either pass the "
+                    "number of scoreable aberrations, or use mode 'per_mitosis'.")
+            return 'MitoticCatastrophe' if lethalAberrations > 0 else 'Continue'
         q = self.model.p_lethal_misrepair
         p_mc = 1.0 - (1.0 - q) ** misrepaired
         if np.random.random() < p_mc:

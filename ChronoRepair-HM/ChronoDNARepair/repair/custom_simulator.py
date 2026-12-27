@@ -330,6 +330,11 @@ class CustomSimulator(BaseSimulator):
             # 'foci_cycle' produces them). A SUBSET of misrepair_total, not an addition to it. -- HM
             'misrepair_declaredfailure': int(getattr(self.runManager, 'nDeclaredFailureMisrepair', 0)),
             'misrepair_declaredfailure_interchromosome': int(getattr(self.runManager, 'nDeclaredFailureInterChromosome', 0)),
+            # Karyotype classification. None unless mitoticCatastropheMode is 'aberrations': the
+            # reconstruction is only run when a verdict needs it. -- HM
+            'aberrations': (self.runManager.aberrationCounts.AsDict()
+                            if getattr(self.runManager, 'aberrationCounts', None) is not None
+                            else None),
         }
 
     def Run(self, nCells, rereadDamageForNewRuns=True, basepath=None, maxDose=-1, version='2.0', verbose=1, getVideo=False,

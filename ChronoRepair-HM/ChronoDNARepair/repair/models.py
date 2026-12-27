@@ -89,14 +89,59 @@ class CellModel:
             #                   cell's life p = 1-(1-q)^M exactly once, independent of the number of
             #                   mitoses. The caller must then supply lethalMisrepair to
             #                   CheckpointG2M; RunManager does.
+            #   'aberrations':  the verdict is not a draw at all. The junctions the cell has formed
+            #                   are reassembled into chromosomes and the cell is lethal if it carries
+            #                   a multicentric, a ring or an excess acentric fragment. See
+            #                   ChronoDNARepair/repair/aberrations.py and proposal P4 of
+            #                   docs/comparativa_chronorepair_medras_damaris.md. The caller must then
+            #                   supply lethalAberrations to CheckpointG2M; RunManager does.
             # The default reproduces the previous behaviour exactly, including the random stream.
             if pars is None or 'mitoticCatastropheMode' not in pars:
                 self.mitoticCatastropheMode = 'per_mitosis'
             else:
                 self.mitoticCatastropheMode = pars['mitoticCatastropheMode']
-            if self.mitoticCatastropheMode not in ('per_mitosis', 'per_misrejoin'):
-                raise ValueError("mitoticCatastropheMode must be 'per_mitosis' or 'per_misrejoin', "
-                                 f"got {self.mitoticCatastropheMode!r}")
+            if self.mitoticCatastropheMode not in ('per_mitosis', 'per_misrejoin', 'aberrations'):
+                raise ValueError("mitoticCatastropheMode must be 'per_mitosis', 'per_misrejoin' or "
+                                 f"'aberrations', got {self.mitoticCatastropheMode!r}")
+            # --- Parameters of the 'aberrations' mode --- HM
+            # Both are read whatever the mode, so that a configuration can be validated without
+            # being run, but neither is consulted unless the mode is 'aberrations'.
+            #
+            # largeFragmentSizeMbp: the size from which an acentric fragment counts as an aberration.
+            # MEDRAS's largeDelSize is 3 Mbp (analyzeAberrations.py:39). THIS IS THE PARAMETER WITH
+            # THE MOST LEVERAGE IN THE MODE: on the measured spectrum of genomic separations it moves
+            # the predicted survival between ~0.001 (any deletion counts) and ~0.77 (only dicentrics
+            # count). It takes q's place rather than abolishing it, and any result has to say so.
+            #
+            # centromerePosition: where the centromere sits along a chromosome, as a fraction.
+            # analyzeAberrations assumes the midpoint (centricCount, pos=0.5) and so does this.
+            # Telling a dicentric from a translocation depends on it.
+            if pars is None or 'largeFragmentSizeMbp' not in pars:
+                self.largeFragmentSizeMbp = 3.0
+            else:
+                self.largeFragmentSizeMbp = float(pars['largeFragmentSizeMbp'])
+            if self.largeFragmentSizeMbp < 0 or not np.isfinite(self.largeFragmentSizeMbp):
+                raise ValueError('largeFragmentSizeMbp must be a non-negative size in Mbp, got '
+                                 f'{self.largeFragmentSizeMbp}')
+            # includeResidualBreaks: whether a break end still unrejoined when the verdict is read
+            # fragments the chromosome. MEDRAS includes residual breaks in its break list, and
+            # biologically a cell entering mitosis with an open DSB does lose the acentric piece, so
+            # True is the faithful default. It matters far more than it looks: measured on the I-125
+            # configuration the lethality in this mode is DOMINATED by residual breaks, not by
+            # misrejoins, because the verdict is read at a single sampled instant at which ~2.4 DSB
+            # are typically still open. Setting it False isolates the misrejoin-driven aberrations,
+            # which is the composition this mode exists to expose. -- HM
+            if pars is None or 'includeResidualBreaks' not in pars:
+                self.includeResidualBreaks = True
+            else:
+                self.includeResidualBreaks = bool(pars['includeResidualBreaks'])
+            if pars is None or 'centromerePosition' not in pars:
+                self.centromerePosition = 0.5
+            else:
+                self.centromerePosition = float(pars['centromerePosition'])
+            if not 0.0 < self.centromerePosition < 1.0:
+                raise ValueError('centromerePosition must lie strictly between 0 and 1, got '
+                                 f'{self.centromerePosition}')
             # How far back each checkpoint integrates the DSB count, in SECONDS. -- HM
             #
             # With a window of 0 the checkpoint compares the instantaneous count at the single

@@ -1,6 +1,8 @@
 # Plan de implementación de P4: aberraciones cromosómicas como criterio de muerte
 
-Fecha: 2026-12-27. Estado: **plan, no implementado**.
+Fecha: 2026-12-27. Estado: **IMPLEMENTADO**. Lo medido está en `CLAUDE.md`, sección «P4:
+aberrations as the death criterion»; lo que sigue es el plan tal como se escribió, con una nota de
+cierre al final sobre en qué se desvió la ejecución.
 
 Sustituye y corrige el planteamiento de P4 de `comparativa_chronorepair_medras_damaris.md`, cuyas
 dos afirmaciones principales sobre coste y beneficio han resultado inexactas al medirlas.
@@ -233,3 +235,30 @@ de composición, que es justamente el diagnóstico que esta implementación exis
 8. Corridas y reporte (§7), con la expectativa de §7 citada tal cual.
 9. Actualizar los dos documentos en inglés, incluida la retirada de «nothing of MEDRAS's code is
    used».
+
+
+---
+
+## 9. Cierre: en qué se desvió la ejecución (2026-12-27)
+
+- **Nada de código prestado.** Por indicación expresa, en vez de incorporar `analyzeAberrations.py`
+  verbatim se reimplementaron sus reglas contra nuestras estructuras (§4 queda sin efecto). La
+  reconstrucción es un union-find sobre segmentos en vez de su empalme de fragmentos, lo que además
+  elimina el problema de §5: no hay que recalcular recuentos que el módulo solo imprime. Consecuencia
+  secundaria: **no hay que retirar el «nothing of MEDRAS's code is used»** de los documentos en
+  inglés, porque sigue siendo cierto.
+- **El prerrequisito de datos de §3 no existía.** `RunManager.damage` ya es el `DamageToDNA`, así que
+  `Chromosomesizes` estaba disponible sin fontanería (47 elementos, el recuento en el índice 0 y los
+  tamaños en 1..46, puesto por el bucle `setattr` de `damage.py:103-104`).
+- **Apareció un defecto que el plan no anticipaba**, y fue el que costó depurar: `DSBid` **no
+  identifica una DSB**, porque el mapa de daño se reconstruye según se acumula la dosis y su contador
+  se reinicia. Usarlo como identidad del corte fundía cortes ajenos y convertía cromosomas
+  restaurados en anillos, 12-20 por célula. Identidad correcta: `(tiempo de admisión, cromosoma,
+  DSBid)`. De paso se ve que `DoDSBRepair` hereda esa colisión al decidir si una unión es correcta.
+- **La expectativa de §7 falló por el lado que la propia §7 avisaba.** Predecía SF ~0,37 con el
+  umbral de 3 Mbp por una estimación de Poisson; sale **0,500** sin roturas residuales, porque las
+  aberraciones se agrupan por célula. Y sale 0,188 incluyéndolas.
+- **Lo que no se previó en absoluto**: que la regla de las roturas residuales pesara mucho más que el
+  umbral. Eso obligó a exponer `include_residual_breaks`, que el plan no contemplaba, y refuta lo que
+  el propio plan afirmaba en §0, que el criterio de aberraciones es monótono y por tanto robusto al
+  problema del instante único.

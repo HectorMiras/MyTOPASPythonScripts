@@ -369,6 +369,108 @@ redistributes towards near neighbours, which the nuclear geometry puts on the sa
 **P2 is therefore not a fix for the exchange deficit**; its value is that sigma means what it says
 and that MEDRAS's constants are then being used in the machine they were fitted in.
 
+## P4: aberrations as the death criterion (2026-12-27)
+
+`cellparams['mitoticCatastropheMode'] = 'aberrations'` (INI `[mitotic_catastrophe] mode`), a third
+mode beside `per_mitosis` (still the core default) and `per_misrejoin` (what the production INI
+asks for). `ChronoDNARepair/repair/aberrations.py` reassembles the cell's chromosomes from the
+junctions it formed and `CheckpointG2M` returns `MitoticCatastrophe` iff the karyotype carries a
+multicentric, a ring or an excess acentric fragment. **No draw at all**, and `q` is not read.
+
+**No MEDRAS code is used.** The rules, the companion-fragment bookkeeping and the 3 Mbp default
+follow `analyzeAberrations.py` (S. McMahon, simplified BSD), reimplemented against our data
+structures: that module computes its counts as locals and only prints them, expects its own break
+format, and keeps the size threshold in a module global. The reconstruction here is a **union-find
+over chromosome segments** instead of its fragment splicing: every segment has two ports and every
+junction consumes two, so each component has degree <= 2 and is a path or a cycle, which is all the
+counts need. `examples/test_aberrations.py` validates it on 10 configurations whose outcome is known
+by inspection (reciprocal exchange either side of the centromere, interstitial deletion above and
+below the size threshold, centric and acentric rings, unrejoined break); **all 10 pass**.
+
+### Two defects found on the way, both pre-existing
+
+1. **`DSBid` does not identify a DSB.** The damage map is rebuilt as a protracted exposure
+   accumulates and its counter restarts, so `(chromosome, DSBid)` is reused: measured on one cell,
+   groups of 2, 4, 6 and even **14** ends. Using it as the cut identity merged unrelated cuts and
+   turned restored chromosomes into rings (31 of 159 junctions closed a component, 12-20 spurious
+   rings per cell). Fixed for this purpose with `BeTrack.CutId = (admission time, chromosome,
+   DSBid)`, which gives exactly 2 ends in all 159 groups. Purely additive; nothing else reads it.
+2. **The repair model inherits that collision.** `DoDSBRepair` decides a junction is *correct* by
+   `betracks[i].DSBid == betracks[j].DSBid`, so ends of two genuinely different DSB admitted at
+   different times can be scored as a correct rejoin: measured, **2 of 154** correct pairs in one
+   cell had different admission times. Not fixed -- it would change every calibration -- but it
+   means the misrejoin count is very slightly understated. 1.3% in that cell.
+
+Also: the two ends of one DSB are a few base pairs apart, not at the same base pair (146 of 151
+pairs), because the two strand lesions live at different map keys. The cut takes the smaller of the
+two positions.
+
+### Measured, `standard`, 80 cells, nothing fitted
+
+Survival by size threshold and by whether an unrejoined end fragments the chromosome:
+
+| `large_fragment_mbp` | with residual breaks | without |
+|---|---|---|
+| any deletion counts | 0.100 | 0.287 |
+| **3.0 (MEDRAS)** | 0.188 | **0.500** |
+| 10.0 | 0.188 | 0.512 |
+| only multicentrics and rings | 0.725 | 0.725 |
+
+against **0.56 measured**. Three things follow, and the first was not expected:
+
+- **The residual-break rule matters far more than the threshold.** At MEDRAS's own 3 Mbp, including
+  unrejoined ends gives 0.188 and excluding them 0.500. Between 3 and 10 Mbp nothing moves
+  (0.500 to 0.512): the threshold sits on a plateau, and its leverage is concentrated **below**
+  1 Mbp, which is where the bimodal spectrum puts half the events. So the parameter is not finely
+  tuned, which is the opposite of what was feared.
+- **Excluding residual breaks, SF = 0.500 against 0.56 with zero parameters fitted by us.** That is
+  the nearest thing this project has to a prediction of the control datum. The pre-registered
+  expectation in `docs/plan_p4_aberraciones.md` was 0.37 by a Poisson estimate; it undershot because
+  aberrations cluster per cell, as that estimate warned.
+- **With residual breaks the lethality is dominated by unrepaired DSB, not by misrejoins** (4.85
+  open ends at the deciding instant, about 2 excess fragments per cell). That also **refutes what
+  was claimed earlier here**, that an aberration criterion is monotone and so robust to the
+  single-instant problem: residual breaks can still be repaired, so the count falls as well as
+  rises, and the verdict is hostage to when the clock expires exactly as the DSB thresholds are.
+  `include_residual_breaks` exposes the choice; `true` is MEDRAS's rule and the faithful default.
+
+**Confirmed on the standard sample, 800 cells (80 x 10), `large_fragment_mbp` = 3.0:**
+
+| | with residual breaks | without |
+|---|---|---|
+| SF | 0.1650 +- 0.0467 (**8.2 sigma** from 0.56) | **0.5225 +- 0.0467** (**0.80 sigma**) |
+| multicentrics/cell | 0.16 | 0.16 |
+| rings/cell | 0.16 | 0.16 |
+| excess fragments/cell | 2.19 | 0.31 |
+| open ends at the verdict | 4.83 | 0 (by construction) |
+| misrejoins/cell | 8.03 | 8.02 |
+| divisions/cell | 0.46 | 1.69 |
+
+**Read this carefully before quoting the 0.80 sigma.** `include_residual_breaks = false` is NOT
+MEDRAS's rule, it is our option, and it is the one that makes the number land. No continuous
+parameter was fitted, but a binary choice selected after seeing the answer is still one bit of
+fitting, and it has to be declared as such. With the faithful rule the model over-kills by 8 sigma.
+
+What the gap between the two columns actually says is the useful part: the model carries about 2.4
+open DSB at the instant the verdict is read, and under a criterion where an open DSB costs a
+chromosome arm that alone kills five sixths of the population. So **the aberration mode converts the
+single-instant defect from a nuisance into the dominant term.** It is a diagnostic result, not a
+validation: either the decision instant is wrong, or the residual damage at it is.
+
+**Independent cross-check of the reconstruction**: multicentrics 0.16 per cell against 0.18 implied
+by the misrejoin counters (0.70 interchromosomal / 2 x 0.5), two routes sharing no code. Both sit
+below the published 0.35-0.70, which is the exchange deficit the sigma section measured, unchanged
+by any of this.
+
+### Relocated ends
+
+A rejoining failure (P3, or P3b in `foci_cycle`) relocates the ends, and the karyotype needs a
+*position* for the new site, not just a chromosome. `RunManager._RelocateFailedEnd` draws one
+uniformly along the destination chromosome and records it on the track; the destination chromosome
+thereby acquires a cut whose other side is left free, which `ClassifyAberrations` emits. **The draw
+happens only when the aberration mode is active**, so every other configuration keeps its random
+stream, and the earlier P3 measurements reproduce exactly.
+
 ## Chromosome reassignment of a declared repair failure (2026-12-27)
 
 `dsbparams['reassignChromosomeOnFailure']` (INI `[repair] reassign_chromosome_on_failure`),

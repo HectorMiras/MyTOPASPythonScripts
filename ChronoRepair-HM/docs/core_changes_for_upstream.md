@@ -331,7 +331,39 @@ addition to it), alters no lethality and alters no repair kinetics, since the en
 classification changes, so the lethality parameter does **not** require recalibration. The draw does
 advance the random stream, so a run with the option enabled is not bit-identical to one without it.
 
-### 4.7 Warnings for parameters a model ignores
+### 4.7 Aberration-based death criterion
+
+`cellparams['mitoticCatastropheMode'] = 'aberrations'`, a third mode beside `per_mitosis` (the
+default) and `per_misrejoin`. `ChronoDNARepair/repair/aberrations.py`, a new module, reassembles the
+cell's chromosomes from the junctions the run formed, and `CheckpointG2M` returns
+`MitoticCatastrophe` if the karyotype carries a multicentric, a ring or an excess acentric fragment.
+No random number is drawn and `p_lethal_misrepair` is not read.
+
+The classification rules, the companion-fragment bookkeeping and the 3 Mbp default for a 'large'
+fragment follow MEDRAS's `analyzeAberrations.py` (S. McMahon, simplified BSD licence). **No code is
+imported**; the module is an original implementation, because that one computes its counts as
+locals and only prints them, expects its own break format, and keeps the threshold in a module
+global. The reconstruction is a union-find over chromosome segments rather than fragment splicing:
+each segment has two ports and each junction consumes two, so every component has degree at most 2
+and is a path or a cycle, which is all the counts require.
+
+Accompanying parameters, all read in this mode only: `largeFragmentSizeMbp` (3.0),
+`centromerePosition` (0.5) and `includeResidualBreaks` (True, which is MEDRAS's rule: an end still
+unrejoined when the verdict is read fragments the chromosome).
+
+Two observations from using it, both about pre-existing behaviour:
+
+- **`DSBid` does not identify a DSB over a protracted run.** The damage map is rebuilt as dose
+  accumulates and the counter restarts, so `(chromosome, DSBid)` is reused; one cell showed groups
+  of 2, 4, 6 and 14 break ends. `BeTrack.CutId = (admission time, chromosome, DSBid)` was added for
+  the reconstruction, giving exactly two ends in all 159 groups of that cell. It is written and read
+  only by this feature.
+- **`DoDSBRepair` classifies a junction as correct by `DSBid` equality**, and therefore inherits
+  that collision: ends of two different DSB admitted at different times can be scored as a correct
+  rejoin. Measured at 2 of 154 correct pairs in one cell. Not changed, since it would move every
+  calibration, but it means misrejoins are slightly undercounted.
+
+### 4.8 Warnings for parameters a model ignores
 
 `DSBRepairModel.SetParameters` issues a `RuntimeWarning`, rather than raising, when a legal
 parameter has no effect on the selected model: `pairingMode` other than `'greedy'` with any model
@@ -408,6 +440,9 @@ commit, two output summaries identical line by line apart from the new block).
 | `nIsolatedFailureInterChromosome` | of those, the ones drawn onto another chromosome |
 | `nDeclaredFailureMisrepair` | failures the model declared itself, reassigned by chromosome (§4.6), 0 unless enabled |
 | `nDeclaredFailureInterChromosome` | of those, the ones drawn onto another chromosome |
+
+`RunManager.aberrationCounts` holds the last karyotype classification (§4.7) and is `None` in any
+other mode.
 
 `nCompletedMitoses` exists because a cell that is merely undead has not shown it can still
 proliferate, which is what a colony assay scores.

@@ -41,7 +41,7 @@ _VALID = {
     'cell': {'standard', 'none'},
     'dose_rate_function': {'uniform', 'linear', 'exponential'},
     'initial_stage': {'G0', 'G1', 'S', 'G2', 'M'},
-    'mitotic_catastrophe_mode': {'per_mitosis', 'per_misrejoin'},
+    'mitotic_catastrophe_mode': {'per_mitosis', 'per_misrejoin', 'aberrations'},
     'pairing': {'greedy', 'proportional'},
 }
 
@@ -310,6 +310,18 @@ class ExperimentConfig:
         # When the lethality of each misrejoin is drawn; see CellModel.mitoticCatastropheMode.
         self.mitoticCatastropheMode = self._choice('mitotic_catastrophe', 'mode',
                                                    'mitotic_catastrophe_mode', 'per_mitosis')
+        # Parameters of the 'aberrations' mode. Read whatever the mode, so a configuration is
+        # validated even when it is not the one being run, but consulted only in that mode.
+        # large_fragment_mbp is the key with the most leverage in the whole mode; see the INI.
+        self.largeFragmentSizeMbp = self._positive('mitotic_catastrophe', 'large_fragment_mbp',
+                                                   default='3.0')
+        self.centromerePosition = self._get('mitotic_catastrophe', 'centromere_position', float,
+                                            '0.5')
+        self.includeResidualBreaks = self._get('mitotic_catastrophe', 'include_residual_breaks',
+                                               bool, 'true')
+        if not 0.0 < self.centromerePosition < 1.0:
+            raise ConfigError("[mitotic_catastrophe] centromere_position must lie strictly between "
+                              f"0 and 1, got {self.centromerePosition}")
         # How far back each checkpoint integrates the DSB count, in hours in the file and seconds
         # in the model. Optional, defaulting to 0, which is the instantaneous comparison every run
         # before this parameter did.
@@ -338,6 +350,9 @@ class ExperimentConfig:
             'sigma_mitoticcat': 0.75, 'unit_mitoticcat': 'h',
             'oxygen_concentration': self._positive('cell_cycle', 'oxygen_concentration', allow_zero=True),
             'mitoticCatastropheMode': self.mitoticCatastropheMode,
+            'largeFragmentSizeMbp': self.largeFragmentSizeMbp,
+            'centromerePosition': self.centromerePosition,
+            'includeResidualBreaks': self.includeResidualBreaks,
             'checkpointIntegrationWindowG1S': self.integrationWindowG1S,
             'checkpointIntegrationWindowG2M': self.integrationWindowG2M,
         }
