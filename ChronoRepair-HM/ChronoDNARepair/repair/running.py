@@ -224,6 +224,12 @@ class RunManager:
         # without them. -- HM
         self.nInterChromosomeMisrepair = 0
         self.nUnknownChromosomeMisrepair = 0
+        # Misrejoins that came from an isolated rejoining failure (P3) rather than from a wrong
+        # pairing, and how many of those landed on another chromosome. Kept apart from the two
+        # counters above because the two mechanisms are not interchangeable: see
+        # _DrawIsolatedRejoiningFailure. -- HM
+        self.nIsolatedFailureMisrepair = 0
+        self.nIsolatedFailureInterChromosome = 0
 
     def InitializeNewRun(self):
         self.betracks = []
@@ -338,6 +344,8 @@ class RunManager:
             # How they split by chromosome; see the comment in __init__. -- HM
             self.nInterChromosomeMisrepair = 0
             self.nUnknownChromosomeMisrepair = 0
+            self.nIsolatedFailureMisrepair = 0
+            self.nIsolatedFailureInterChromosome = 0
             # (time, numDSB) for the checkpoint integration window. -- HM
             self.damageHistory = []
             # Divisions the cell actually completed, i.e. M -> G1 transitions. -- HM
@@ -472,6 +480,8 @@ class RunManager:
                     if self.betracks[i].DSBid == self.betracks[j].DSBid:
                         self.betracks[i].GetLastStep().Status = REPAIRED
                         self.betracks[j].GetLastStep().Status = REPAIRED
+                        if self._DrawIsolatedRejoiningFailure(self.betracks[i], self.betracks[j]):
+                            continue
                         self.repairedList.append([self.betracks[i], self.betracks[j]])
                     else:
                         self.betracks[i].GetLastStep().Status = MISREPAIRED
@@ -486,9 +496,52 @@ class RunManager:
                 elif repair[i, j] and misrepaired is not None and not misrepaired[i, j]:
                     self.betracks[i].GetLastStep().Status = REPAIRED
                     self.betracks[j].GetLastStep().Status = REPAIRED
+                    if self.betracks[i].DSBid == self.betracks[j].DSBid:
+                        if self._DrawIsolatedRejoiningFailure(self.betracks[i], self.betracks[j]):
+                            continue
                     self.repairedList.append([self.betracks[i], self.betracks[j]])
 
-    def _RegisterMisrepair(self, betrackA, betrackB):
+    def _DrawIsolatedRejoiningFailure(self, betrackA, betrackB):
+        """Draw whether a CORRECTLY rejoined junction fails anyway, MEDRAS-style (P3). -- HM
+
+        Called only for pairs whose two ends come from the same DSB, i.e. the rejoinings this model
+        considers successful. With probability p_fail_isolated the junction is reclassified as a
+        misrejoin, and the relocation of the ends is represented by drawing, with probability
+        interChromRateOnFailure, that the new site lies on a different chromosome. The ends
+        themselves are not moved: their genomic coordinates are not used downstream, only their
+        chromosome identity is, and that is what the draw supplies.
+
+        Returns True when the junction failed, so the caller does not also record it as repaired.
+
+        Three properties worth keeping in mind when reading the output:
+
+        - It changes NO repair kinetics. UpdateDamageMaps clears the damage map for both REPAIRED
+          and MISREPAIRED ends, so the DSB count falls exactly as before; what changes is the
+          misrejoin tally and hence the lethality.
+        - Nothing is drawn when p_fail_isolated is 0, so the default leaves the random stream
+          untouched and every earlier result reproduces bit for bit.
+        - One failure event counts as ONE misrejoin here, whereas a binary exchange is normally
+          recorded twice, once per reciprocal junction. The two mechanisms therefore carry a factor
+          2 of difference in lethality weight per aberration, and the dicentric yield has to be
+          estimated per mechanism. That is why they are counted separately below instead of being
+          folded into nInterChromosomeMisrepair.
+        """
+        pFail = getattr(self.dsbRepairModel.model, 'p_fail_isolated', 0.0)
+        if pFail <= 0:
+            return False
+        if np.random.random() >= pFail:
+            return False
+        betrackA.GetLastStep().Status = MISREPAIRED
+        betrackB.GetLastStep().Status = MISREPAIRED
+        interChrom = np.random.random() < getattr(self.dsbRepairModel.model,
+                                                  'interChromRateOnFailure', 0.1348)
+        self.nIsolatedFailureMisrepair += 1
+        if interChrom:
+            self.nIsolatedFailureInterChromosome += 1
+        self._RegisterMisrepair(betrackA, betrackB, classifyByChromosome=False)
+        return True
+
+    def _RegisterMisrepair(self, betrackA, betrackB, classifyByChromosome=True):
         """Record one misrejoin and, in 'per_misrejoin' mode, draw once whether it is lethal.
 
         Drawing here instead of at the checkpoint is what makes the verdict idempotent: a cell that
@@ -506,12 +559,19 @@ class RunManager:
         # assigns it would otherwise make every misrejoin look intra-chromosomal, which is the kind
         # of silent miscount this package has been bitten by before, so those pairs are counted
         # apart instead. -- HM
-        chrA = getattr(betrackA, 'ChromosomeID', None)
-        chrB = getattr(betrackB, 'ChromosomeID', None)
-        if chrA is None or chrB is None:
-            self.nUnknownChromosomeMisrepair += 1
-        elif chrA != chrB:
-            self.nInterChromosomeMisrepair += 1
+        #
+        # classifyByChromosome is False for an isolated rejoining failure (P3): both ends come from
+        # the same DSB and so from the same chromosome, but the mechanism relocates them, and the
+        # chromosome of the new site has already been drawn by the caller, which keeps its own
+        # counters. Comparing the two ends here would label every one of those events
+        # intra-chromosomal. -- HM
+        if classifyByChromosome:
+            chrA = getattr(betrackA, 'ChromosomeID', None)
+            chrB = getattr(betrackB, 'ChromosomeID', None)
+            if chrA is None or chrB is None:
+                self.nUnknownChromosomeMisrepair += 1
+            elif chrA != chrB:
+                self.nInterChromosomeMisrepair += 1
         # getattr: with cellmodel 'none' there is no self.cell at all, and an older pars dict has no
         # mitoticCatastropheMode. Both must keep working.
         cell = getattr(self, 'cell', None)

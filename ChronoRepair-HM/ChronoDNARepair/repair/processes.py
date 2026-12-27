@@ -556,6 +556,8 @@ class DSBRepair(TrackPairProcess):
             return fd * proteinAvailability
 
     def RepairStandard(self, tracklist, timestep):
+        if getattr(self.model, 'pairingMode', 'greedy') == 'proportional':
+            return self.RepairStandardProportional(tracklist, timestep)
         ntracks = len(tracklist)
         probmatrix = np.zeros([ntracks, ntracks])
         for i in range(ntracks):
@@ -593,6 +595,95 @@ class DSBRepair(TrackPairProcess):
                 matched[i] = True
                 matched[repj] = True
         return repaired, None, None, None
+
+    def RepairStandardProportional(self, tracklist, timestep):
+        """Rejoining with the partner sampled in proportion to the kernel (P2). -- HM
+
+        The default `RepairStandard` draws a Bernoulli per pair and then keeps, for each end, its
+        MOST PROBABLE free partner. Since the two ends of one DSB are born almost on top of each
+        other, that heuristic nearly always selects the correct partner, which biases the model
+        systematically towards correct rejoining; the shortfall of misrejoins is then absorbed by
+        the lethality parameter q downstream.
+
+        This mode follows MEDRAS instead (`singleRepair` and `pickRepair`,
+        misrepaircalculator.py:90-97 and 245-247): an end rejoins at a hazard proportional to its
+        TOTAL interaction with every other free end, and when it does, the partner is drawn in
+        proportion to the kernel. The correct partner is then the most likely outcome, not a
+        certainty.
+
+        Two things follow, and both have to be checked rather than assumed:
+
+        - It is not bit-identical, and it changes the DSB kinetics as well as the misrejoin
+          fraction, because the hazard now grows with the number of neighbours. In the isolated
+          limit, one DSB whose two ends sit at d = 0 and no neighbour within reach, the hazard is
+          `1 - exp(-rate*dt)`, exactly the pairwise probability of the default mode, so the repair
+          rates keep their meaning for sparse damage.
+        - It almost certainly requires q to be recalibrated.
+
+        Enabled with dsbparams['pairingMode'] = 'proportional'; the default 'greedy' is the
+        behaviour of every run before this option.
+        """
+        ntracks = len(tracklist)
+        repaired = np.zeros([ntracks, ntracks], dtype=bool)
+        if ntracks < 2:
+            return repaired, None, None, None
+        # Kernel and per-pair base rate, kept apart: the first decides WITH WHOM, the second WHEN.
+        kernel = np.zeros([ntracks, ntracks])
+        rate = np.zeros([ntracks, ntracks])
+        for i in range(ntracks):
+            if tracklist[i].GetLastStep().Status != DAMAGED:
+                continue
+            for j in range(i + 1, ntracks):
+                if tracklist[j].GetLastStep().Status != DAMAGED:
+                    continue
+                k, r = self.GetKernelAndRateForStandardModel(tracklist[i], tracklist[j])
+                kernel[i, j] = kernel[j, i] = k
+                rate[i, j] = rate[j, i] = r
+        matched = np.zeros(ntracks, dtype=bool)
+        # Random order, so that no end gets a systematic advantage from its index, which in this
+        # package is the order the lesions were read from the SDD file.
+        for i in np.random.permutation(ntracks):
+            if matched[i] or tracklist[i].GetLastStep().Status != DAMAGED:
+                continue
+            free = (~matched) & (kernel[i] > 0)
+            free[i] = False
+            if not free.any():
+                continue
+            hazard = float(np.sum(rate[i][free] * kernel[i][free]))
+            if hazard <= 0:
+                continue
+            if np.random.random() >= 1.0 - np.exp(-hazard * timestep):
+                continue
+            # Partner proportional to the kernel, as pickRepair does.
+            weights = np.where(free, kernel[i], 0.0)
+            cumulative = np.cumsum(weights)
+            j = int(np.searchsorted(cumulative, np.random.random() * cumulative[-1]))
+            j = min(j, ntracks - 1)
+            if j == i or matched[j]:
+                continue
+            lo, hi = (i, j) if i < j else (j, i)
+            repaired[lo, hi] = True
+            matched[i] = True
+            matched[j] = True
+        return repaired, None, None, None
+
+    def GetKernelAndRateForStandardModel(self, betrack1, betrack2):
+        """The two factors of GetPairwiseProbabilityForStandardModel, separately. -- HM
+
+        Returns (kernel, rate), such that the pairwise probability of the default mode is
+        `(1 - exp(-rate*timestep)) * kernel`. Split so that the proportional mode can use the
+        kernel as a sampling weight and the rate as a hazard, without either duplicating the
+        parameter choices made here or changing them.
+        """
+        distance = self._getDistance(betrack1, betrack2)
+        if distance > self.InteractionRadius:
+            return 0.0, 0.0
+        kernel = np.exp(-distance ** 2 / (2 * self.model.sigmaDistance ** 2))
+        if not self.model.competentInNHEJ:
+            return kernel, self.model.repairMMEJ
+        if betrack1.GetLastStep().Complexity <= 4 and betrack2.GetLastStep().Complexity <= 4:
+            return kernel, self.model.repairRateNCNC
+        return kernel, self.model.repairRateComplex
 
     def GetPairwiseProbabilityForStandardModel(self, betrack1, betrack2, timestep):
         distance = self._getDistance(betrack1, betrack2)

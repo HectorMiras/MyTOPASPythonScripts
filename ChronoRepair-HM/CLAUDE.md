@@ -270,6 +270,97 @@ Caution with sample size: two 6-cell runs gave f = 0.000 exactly in both models.
 was wrong and for `foci_cycle` right, with no way to tell them apart at that size. Do not measure
 this with fewer than a few hundred misrejoins.
 
+## Two mechanisms borrowed from MEDRAS, both off by default (2026-12-27)
+
+Implemented as options whose defaults reproduce every earlier run bit for bit (verified, 6 cells
+per model). `docs/comparativa_chronorepair_medras_damaris.md` calls them P3 and P2. **Nothing of
+MEDRAS's code is used**: these are reimplementations of its rules, with its published constants.
+
+### P3: rejoining failure of isolated breaks
+
+`dsbparams['p_fail_isolated']` (INI `[repair] p_fail_isolated`), **default 0**, and
+`interChromRateOnFailure` (default 0.1348). `RunManager._DrawIsolatedRejoiningFailure` reclassifies
+a junction the model considers *correct* (same `DSBid`) as a misrejoin with probability
+`p_fail_isolated`, and draws whether the relocated ends land on another chromosome. Applies to all
+three DSB models from one implementation.
+
+It exists because every other misrejoin here needs two DSB to coincide in space, so at 0.15 Gy/h
+there is no route to an exchange at all. **It changes no repair kinetics**: `UpdateDamageMaps`
+clears the damage map for `MISREPAIRED` exactly as for `REPAIRED`.
+
+Measured, `standard`, 800 cells, q unchanged, `p_fail_isolated = 0.0146` (MEDRAS's value):
+
+| | control | with P3 |
+|---|---|---|
+| misrejoins/cell | 8.03 | 9.84 (8.01 binary + 1.83 from P3) |
+| interchromosomal/cell | 0.72 | 1.00 (0.75 binary + 0.24 from P3) |
+| implied dicentrics | 0.18 | **0.31** (target 0.35-0.70) |
+| SF | 0.5550 +- 0.0380 | 0.5112 +- 0.0552 |
+
+So P3 closes **about half** the exchange deficit, which is what the step-0 arithmetic predicted
+(~1.9 failures/cell over ~134 correct junctions). The doc's earlier claim that it was "just the
+size that mechanism would have to cover" was too strong. The binary count is untouched (8.01 vs
+8.03), so it does not disturb the existing mechanism.
+
+One failure counts as **one** misrejoin, whereas a binary exchange is recorded once per reciprocal
+junction, so the dicentric estimate adds the two mechanisms with different weights
+(`binary/2 x 0.5 + isolated x 0.5`) and `f` is quoted over the binary denominator alone. Mixing
+them was a real bug in the first version of the reporting, caught on the first 800-cell run.
+
+### P2: partner drawn in proportion to the kernel
+
+`dsbparams['pairingMode']` (INI `[repair] pairing_mode`), `'greedy'` (**default**) or
+`'proportional'`; only `standard` implements it. `greedy` keeps, for each end, its most probable
+free partner, which nearly always is the correct one since the two ends of a DSB are born at
+d ~ 0. `proportional` follows MEDRAS: hazard proportional to the total interaction, partner drawn
+in proportion to the kernel.
+
+Not bit-identical, and it changes the DSB kinetics as well. Measured, 800 cells, q unchanged:
+
+| | control | with P2 |
+|---|---|---|
+| misrejoins/cell | 8.03 | 9.31 |
+| interchromosomal/cell | 0.72 | 0.81 |
+| f | 0.090 | 0.087 |
+| implied dicentrics | 0.18 | 0.20 |
+| SF | 0.5550 +- 0.0380 | 0.5187 +- 0.0404 |
+
+### The two together, and the recalibration
+
+| | control | P2+P3, q unchanged | P2+P3 recalibrated |
+|---|---|---|---|
+| `misrejoins_at_half_lethality` | 9.0 | 9.0 | **12.5** (q = 0.0539) |
+| misrejoins/cell | 8.03 | 11.06 | 11.05 |
+| interchromosomal/cell | 0.72 | 1.17 | 1.17 |
+| implied dicentrics | 0.18 | 0.35 | **0.35** |
+| SF | 0.5550 +- 0.0380 | 0.4162 +- 0.0340 | 0.5463 +- 0.0578 |
+
+The two mechanisms add almost without interfering (11.06 = 9.33 binary + 1.73 from P3, against
+9.31 and 1.83 separately). At the control's own q the survival is 4.2 sigma from 0.56, so the
+combined configuration needs q refitted; at M_half = 12.5 it returns to 0.24 sigma. **The dicentric
+yield is 0.35 before and after the refit**, because q acts only on lethality, so that endpoint is
+not fitted to anything and serves as an independent check: it moves from a factor 2 below the
+published band to its lower edge.
+
+Placing the refit: iso-lethality scaling from the control gave M_half = 12.4 and the lower bound
+assuming every cell with a lethal misrejoin dies gave 12.6; one run confirmed 12.5. A shortcut that
+does NOT work is solving SF = mean[1 - R(1-(1-q)^M)] for R from an existing run: in the combined
+configuration it needs R > 1, because **M is truncated in the cells that die** (they stop being
+simulated and stop accumulating), so the recorded M correlates with the outcome.
+
+**Both mechanisms stay off in the two production INI files**, so the calibrations of
+`I125_cellsnp_exposure.ini` and `..._standard.ini` and the five AuNP scenarios are unaffected. The
+calibrated combination lives in `examples/I125_cellsnp_exposure_standard_p2p3_cal.ini`; promoting
+it to production requires re-running the five scenarios, since the published null rests on greedy
+pairing.
+
+**P2 raises the number of misrejoins but not the interchromosomal fraction**, which was predicted
+from the kernel before running it: with sigma = 0.25 um the weight is 1 for the correct partner,
+~0.49 for a neighbour at 300 nm and ~e^-32 for an end at 2 um, so proportional sampling
+redistributes towards near neighbours, which the nuclear geometry puts on the same chromosome.
+**P2 is therefore not a fix for the exchange deficit**; its value is that sigma means what it says
+and that MEDRAS's constants are then being used in the machine they were fitted in.
+
 ## The error bar on a simulated SF
 
 **`sd(all_survival_fractions) / sqrt(Nrepeats)` is the wrong error bar for comparing scenarios,

@@ -246,7 +246,8 @@ def simulate_one_cell(task):
                           ssbmodel=ssbModel, bdmodel=bdModel, nucleusMaxRadius=nucleusMaxRadius,
                           doseratefunction=doseratefunction,
                           doseratefunctionargs=[initialDoseRate, halfLife],
-                          irradiationTime=irradiationTime, cellparams=cellpars)
+                          irradiationTime=irradiationTime, cellparams=cellpars,
+                          dsbparams=cfg.dsbpars)
     # The repair code prints progress unconditionally, which is unreadable noise from many workers.
     with contextlib.redirect_stdout(io.StringIO()):
         res = sim.RunSingleCell(damagepath, cell_idx, maxDose=maxDosePerCell, verbose=0,
@@ -500,6 +501,12 @@ R.append(f"Alive at the end but carrying a lethal misrejoin: {_alive_pending} of
 _mis_tot = np.array([r.get('misrepair_total', 0) for r in results], dtype=float)
 _mis_inter = np.array([r.get('misrepair_interchromosome', 0) for r in results], dtype=float)
 _mis_unk = int(sum(r.get('misrepair_unknownchromosome', 0) for r in results))
+# Of those, the ones that came from an isolated rejoining failure (P3) rather than a wrong pairing.
+# Both are zero unless [repair] p_fail_isolated is set, and the two mechanisms are reported apart
+# because they do not convert to a dicentric yield the same way: see below. -- HM
+_mis_iso = np.array([r.get('misrepair_isolatedfailure', 0) for r in results], dtype=float)
+_mis_iso_int = np.array([r.get('misrepair_isolatedfailure_interchromosome', 0) for r in results],
+                        dtype=float)
 
 
 def _sem_per_cell(values_by_cell, nRepeats):
@@ -529,27 +536,41 @@ _mis_by_cell = {}
 for _r in results:
     _mis_by_cell.setdefault(_r['cell_idx'], []).append(
         (float(_r.get('misrepair_total', 0)), float(_r.get('misrepair_interchromosome', 0)),
-         int(_r.get('misrepair_unknownchromosome', 0)), int(_r['rep'])))
+         int(_r.get('misrepair_unknownchromosome', 0)), int(_r['rep']),
+         int(_r.get('misrepair_isolatedfailure', 0)),
+         int(_r.get('misrepair_isolatedfailure_interchromosome', 0))))
 _cells_mis = sorted(_mis_by_cell)
 _tot_by_cell = [[v[0] for v in _mis_by_cell[c]] for c in _cells_mis]
 _int_by_cell = [[v[1] for v in _mis_by_cell[c]] for c in _cells_mis]
+# Misrejoins from wrong pairing only, i.e. excluding the P3 events, which is the denominator f
+# needs: its numerator, _int_by_cell, counts geometric exchanges alone. Identical to _tot_by_cell
+# when P3 is off. -- HM
+_bin_by_cell = [[v[0] - v[4] for v in _mis_by_cell[c]] for c in _cells_mis]
 
+_mis_binary = _mis_tot - _mis_iso
 if _mis_tot.sum() > 0:
-    _f = _mis_inter.sum() / _mis_tot.sum()
+    _f = _mis_inter.sum() / max(_mis_binary.sum(), 1)
     _sem_tot = _sem_per_cell(_tot_by_cell, Nrepeats)
     _sem_int = _sem_per_cell(_int_by_cell, Nrepeats)
     # Ratio estimator for f = mean(inter)/mean(total): linearise around the cell means, which
     # keeps cells carrying no misrejoin at all (a per-cell f would be undefined for them). Mildly
     # conservative, since the cell means still carry 1/Nrepeats of the model's own noise.
     _u = np.array([np.mean(v) for v in _int_by_cell])
-    _v = np.array([np.mean(v) for v in _tot_by_cell])
+    _v = np.array([np.mean(v) for v in _bin_by_cell])
     if _v.mean() > 0 and _v.size > 1:
         _resid = _u - _f * _v
         _sem_f = float(np.std(_resid, ddof=1) / (np.sqrt(_v.size) * _v.mean()))
     else:
         _sem_f = float('nan')
-    R.append(f"Misrejoins per cell: {_mis_tot.mean():.2f} total, {_mis_inter.mean():.2f} between "
-             f"different chromosomes (fraction f = {_f:.3f})")
+    # f is the fraction of BINARY misrejoins that join different chromosomes, so its denominator
+    # excludes the P3 events, whose chromosome assignment is drawn rather than geometric. Quoting
+    # 0.75 over a total that includes them would mix the two mechanisms in one ratio. -- HM
+    R.append(f"Misrejoins per cell: {_mis_tot.mean():.2f} total, of which {_mis_binary.mean():.2f} "
+             f"from wrong pairing with {_mis_inter.mean():.2f} between different chromosomes "
+             f"(fraction f = {_f:.3f} of the binary ones)")
+    if _mis_iso.sum() > 0:
+        R.append(f"  all exchanges between different chromosomes, both mechanisms: "
+                 f"{(_mis_inter + _mis_iso_int).mean():.2f} per cell")
     R.append(f"  SEM: total {_sem_tot[0]:.3f}, interchromosomal {_sem_int[0]:.3f}, f {_sem_f:.4f}"
              f"   (same decomposition as the SF: cell sampling {_sem_tot[1]:.3f} and {_sem_int[1]:.3f},")
     R.append(f"   model stochasticity {_sem_tot[2]:.3f} and {_sem_int[2]:.3f}; f by the ratio "
@@ -558,8 +579,27 @@ if _mis_tot.sum() > 0:
     # half of interchromosomal exchanges are asymmetric, i.e. dicentric rather than translocation
     # (Loucas et al. 2004, doi 10.1667/rr3245: the ratio of simple translocations to simple
     # dicentrics is near unity in acute exposures).
-    _dic = _mis_inter.mean() / 2.0 * 0.5
-    R.append(f"  implied dicentrics per cell: {_dic:.2f} (= interchromosomal / 2 x 0.5)")
+    # A binary exchange is recorded once per reciprocal junction, so its interchromosomal count is
+    # halved; an isolated rejoining failure is recorded once per event, so it is not. Mixing the
+    # two in one formula would undercount the second by a factor 2. -- HM
+    #
+    # _mis_inter counts ONLY the binary exchanges: _RegisterMisrepair is called with
+    # classifyByChromosome=False for a P3 event, whose chromosome is drawn and counted by
+    # _DrawIsolatedRejoiningFailure instead. So the two are already disjoint and the P3 term is
+    # added, not substituted. (An earlier version of this line subtracted it first, which counted
+    # those events at half weight.)
+    _dic = _mis_inter.mean() / 2.0 * 0.5 + _mis_iso_int.mean() * 0.5
+    if _mis_iso.sum() > 0:
+        R.append(f"  implied dicentrics per cell: {_dic:.2f} (= binary interchromosomal / 2 x 0.5 "
+                 f"+ isolated-failure interchromosomal x 0.5)")
+        R.append(f"  of which from isolated rejoining failure (P3): {_mis_iso.mean():.2f} misrejoins "
+                 f"per cell, {_mis_iso_int.mean():.2f} interchromosomal "
+                 f"({_mis_iso.sum() / max(_mis_tot.sum(), 1) * 100:.1f}% of all misrejoins)")
+        R.append(f"  p_fail_isolated = {cfg.pFailIsolated:g}, interchrom_rate_on_failure = "
+                 f"{cfg.interChromRateOnFailure:g}. BORROWED calibration: these are MEDRAS values, "
+                 f"fitted inside its kinetics and its proportional pairing, not ours.")
+    else:
+        R.append(f"  implied dicentrics per cell: {_dic:.2f} (= interchromosomal / 2 x 0.5)")
     R.append(f"  published target at {cfg.maximumDose:g} Gy over {irradiationTime/3600:g} h: ~0.35-0.70 "
              f"dicentrics+rings per cell, from the linear-quadratic coefficients of Vinnikov & "
              f"Maznyk 2013 (doi 10.1093/rpd/ncs200) with the quadratic term reduced for protraction")
@@ -684,10 +724,10 @@ misrejoins_csv = os.path.join(chronorepair_dir,
 with open(misrejoins_csv, 'w', newline='') as csvfile:
     writer = csv.writer(csvfile)
     writer.writerow(['Cell Index', 'Repeat', 'Misrejoins total', 'Interchromosome',
-                     'Unknown chromosome'])
+                     'Unknown chromosome', 'Isolated failure', 'Isolated failure interchromosome'])
     for _c in _cells_mis:
-        for _t, _i, _u, _rep in sorted(_mis_by_cell[_c], key=lambda z: z[3]):
-            writer.writerow([_c, _rep, int(_t), int(_i), _u])
+        for _t, _i, _u, _rep, _if, _ifi in sorted(_mis_by_cell[_c], key=lambda z: z[3]):
+            writer.writerow([_c, _rep, int(_t), int(_i), _u, _if, _ifi])
 print(f"Per-cell misrejoins saved to: {misrejoins_csv}")
 
 # Optionally, plot DSB remaining

@@ -656,3 +656,81 @@ Esto tiene dos lecturas, y las dos importan:
   el término dominante del error es el muestreo de las 80 células de TOPAS y ése no baja al
   repetir. Hace falta **más células de TOPAS**. Con 80 el suelo de la EEM está en ~0,018 por
   punto, haga lo que haga ChronoDNARepair.
+
+---
+
+## 12. Los dos mecanismos de MEDRAS, implementados y medidos (2026-12-27)
+
+P3 (fallo de unión de roturas aisladas) y P2 (emparejamiento proporcional al kernel) están
+**implementados como opciones, apagadas por defecto**, y medidos sobre el control con `standard`,
+800 células, **sin reajustar `q`**: lo que sigue son predicciones registradas, no ajustes.
+
+| | control | P3 | P2 | P2+P3 | P2+P3 recalibrado |
+|---|---|---|---|---|---|
+| `misrejoins_at_half_lethality` | 9,0 | 9,0 | 9,0 | 9,0 | **12,5** |
+| malas reuniones/célula | 8,03 | 9,84 | 9,31 | 11,06 | 11,05 |
+| de ellas, por fallo aislado | — | 1,83 | — | 1,73 | 1,73 |
+| intercromosómicas/célula | 0,72 | 1,00 | 0,81 | 1,17 | 1,17 |
+| f (sólo binarias) | 0,090 | 0,094 | 0,087 | 0,100 | 0,099 |
+| dicéntricos implícitos | 0,18 | **0,31** | 0,20 | **0,35** | **0,35** |
+| SF | 0,5550 ± 0,0380 | 0,5112 ± 0,0552 | 0,5187 ± 0,0404 | 0,4162 ± 0,0340 | 0,5463 ± 0,0578 |
+
+Objetivo publicado de dicéntricos a esta dosis y protracción: 0,35-0,70 por célula. En los cuatro
+casos **la única causa de muerte sigue siendo la catástrofe mitótica**, de 35,6 a 46,7 de 80.
+
+**Lo que dicen los dos resultados, y no es lo que la §P3 de la comparativa anticipaba:**
+
+- **P3 cierra en torno a la mitad del déficit de intercambios**, de 0,18 a 0,31, no el déficit
+  entero. Coincide con la aritmética previa a escribir el código (~1,9 fallos por célula sobre
+  ~134 uniones correctas), así que la cifra no es una sorpresa sino una comprobación. La
+  afirmación de que el déficit «es justo del tamaño que ese mecanismo tendría que cubrir» era
+  demasiado fuerte y queda corregida.
+- **P2 sube el número de malas reuniones pero no la fracción intercromosómica** (f de 0,090 a
+  0,087, es decir nada), de modo que **no es un arreglo para el déficit de intercambios**. Era
+  predecible del kernel antes de correrlo: con σ = 0,25 µm el peso vale 1 para la pareja correcta,
+  ~0,49 para un vecino a 300 nm y ~e⁻³² para un extremo a 2 µm, así que el muestreo proporcional
+  redistribuye hacia los vecinos próximos, que la geometría nuclear pone en el mismo cromosoma.
+  Su valor es que σ signifique lo que dice y que las constantes de MEDRAS se usen en la máquina
+  para la que fueron ajustadas, no el rendimiento citogenético.
+- **La SF baja ~0,04 en los dos casos**, dentro de una EEM de 0,04-0,055, o sea menos de 1 σ. El
+  dato de 0,56 sigue siendo compatible sin tocar `q`, lo cual es más de lo que cabía esperar de
+  una constante prestada.
+
+- **Juntos llegan justo al borde de la banda, 0,35**, y los dos mecanismos se suman casi sin
+  interferir: 11,06 = 9,33 binarias + 1,73 de fallo aislado, contra 9,31 y 1,83 por separado. Pero
+  con `q` sin tocar la SF cae a 0,4162 ± 0,0340, que está a **4,2 σ** del 0,56 medido: la
+  configuración combinada **no** es compatible con el dato de control sin recalibrar.
+
+### La recalibración, y por qué el rendimiento citogenético sigue siendo contraste independiente
+
+Con los dos mecanismos encendidos `q` baja de 0,0741 a **0,0539** (M_half de 9,0 a 12,5) y la SF
+vuelve a 0,5463 ± 0,0578, a 0,24 σ del 0,56. El valor se colocó con dos estimaciones previas que
+coincidían —el escalado de iso-letalidad desde el control daba M_half = 12,4 y el límite inferior
+suponiendo que toda célula con una mala reunión letal muere daba 12,6— y acertó a la primera
+corrida.
+
+Lo importante es la columna de dicéntricos: **0,35 antes y después de recalibrar**. `q` sólo
+interviene en la letalidad, no en el rendimiento de malas reuniones, de modo que el endpoint
+citogenético **no se ha ajustado a nada** y sirve de contraste independiente del dato de
+supervivencia. Dicho de otro modo, se ha cambiado un parámetro ajustado a un punto por otro
+parámetro ajustado al mismo punto, pero ahora el modelo también predice un segundo observable que
+antes fallaba por un factor 2 y ahora cae en el borde de la banda publicada.
+
+Advertencia que va al lado del número, no en nota al pie: `p_fail_isolated` = 0,0146 y el 13,48 %
+son **constantes prestadas de MEDRAS**, ajustadas dentro de su cinética. Con `pairing_mode =
+proportional` el emparejamiento sí es el suyo, que es lo que P2 compra, pero sus tasas de
+reparación y su σ no lo son.
+
+### Qué se deja encendido
+
+**Nada, por ahora.** Los dos INI de producción mantienen `p_fail_isolated = 0` y `pairing_mode =
+greedy`, así que las calibraciones de §3 y los cinco escenarios de §4 siguen siendo válidos tal
+cual. La configuración combinada y recalibrada vive en
+`examples/I125_cellsnp_exposure_standard_p2p3_cal.ini`, y pasarla a producción exige re-correr los
+cinco escenarios con ella antes de afirmar nada sobre nanopartículas: el resultado nulo de §1 está
+medido con el emparejamiento codicioso.
+
+El déficit restante de P3 solo (0,31 frente a 0,35-0,70, factor 1,1-2,3) ya no tiene candidato en la lista de
+propuestas: ni el emparejamiento ni el fallo de unión aislada lo cubren. Las salidas posibles son
+el tamaño de σ, el estimador de dicéntricos (el factor 2 por intercambio y el 0,5 de asimetría), o
+que la comparación con linfocitos de cariotipo normal no sea trasladable a esta línea aneuploide.

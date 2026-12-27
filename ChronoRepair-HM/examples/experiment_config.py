@@ -42,6 +42,7 @@ _VALID = {
     'dose_rate_function': {'uniform', 'linear', 'exponential'},
     'initial_stage': {'G0', 'G1', 'S', 'G2', 'M'},
     'mitotic_catastrophe_mode': {'per_mitosis', 'per_misrejoin'},
+    'pairing': {'greedy', 'proportional'},
 }
 
 
@@ -97,6 +98,12 @@ class ExperimentConfig:
         v = self._get(section, key, cast, default)
         if v < 0 or (v == 0 and not allow_zero):
             raise ConfigError(f"[{section}] {key} must be {'>= 0' if allow_zero else '> 0'}, got {v}")
+        return v
+
+    def _probability(self, section, key, default=None):
+        v = self._get(section, key, float, default)
+        if not 0.0 <= v <= 1.0:
+            raise ConfigError(f"[{section}] {key} must be a probability in [0, 1], got {v}")
         return v
 
     # ------------------------------------------------------------------ load
@@ -155,6 +162,21 @@ class ExperimentConfig:
             if self.nWorkers < 1:
                 raise ConfigError(f"[compute] workers must be at least 1, got {self.nWorkers}")
         self.baseSeed = self._get('compute', 'base_seed', int, '12345')
+
+        # ---- DSB repair parameters --------------------------------------
+        # Rejoining failure of isolated breaks (P3). Both default to the MEDRAS values except
+        # p_fail_isolated itself, which defaults to 0 and so leaves the mechanism off and every
+        # earlier result reproducible. See the INI for the caveat on borrowed calibration.
+        self.pFailIsolated = self._probability('repair', 'p_fail_isolated', default='0')
+        self.interChromRateOnFailure = self._probability('repair', 'interchrom_rate_on_failure',
+                                                         default='0.1348')
+        # 'greedy' (default) or 'proportional': how a break end picks its partner. See the INI.
+        self.pairingMode = self._choice('repair', 'pairing_mode', 'pairing', default='greedy')
+        self.dsbpars = {
+            'pairingMode': self.pairingMode,
+            'p_fail_isolated': self.pFailIsolated,
+            'interChromRateOnFailure': self.interChromRateOnFailure,
+        }
 
         # ---- cell parameters ---------------------------------------------
         self.cellpars = self._buildCellPars()

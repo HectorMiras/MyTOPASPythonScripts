@@ -224,6 +224,49 @@ class DSBRepairModel:
             self.NHEJ = NHEJ(pars)
             self.HR = HR(pars)
             self.MMEJ = MMEJ(pars)
+        # --- How a break end chooses its partner (P2) --- HM
+        # 'greedy' (default, and the behaviour of every earlier run): a Bernoulli per pair, then
+        # each end keeps its most probable free partner. Biased towards correct rejoining, because
+        # the two ends of one DSB are born almost on top of each other.
+        # 'proportional': MEDRAS's rule, hazard proportional to the total interaction and partner
+        # drawn in proportion to the kernel (pickRepair, misrepaircalculator.py:90-97). Not
+        # bit-identical, changes the DSB kinetics as well, and needs q recalibrating. It is the
+        # prerequisite for MEDRAS's own numbers, such as p_fail_isolated below, to mean here what
+        # they mean there. Only 'standard' implements it; the foci models ignore it.
+        if pars is None or 'pairingMode' not in pars: self.pairingMode = 'greedy'
+        else: self.pairingMode = str(pars['pairingMode'])
+        if self.pairingMode not in ('greedy', 'proportional'):
+            raise ValueError("pairingMode must be 'greedy' or 'proportional', got "
+                             f"{self.pairingMode!r}")
+        # --- Rejoining failure of isolated breaks (P3) --- HM
+        # Outside the per-model branches on purpose: the mechanism does not belong to any one repair
+        # model. It acts on the pairs the model has declared CORRECTLY rejoined (both ends from the
+        # same DSB), which every model produces, and RunManager applies it, so all three get it from
+        # one implementation.
+        #
+        # Why it exists: every misrejoin this package produces needs two DSB to coincide in space,
+        # so at a low dose rate, where that is rare, the model has no route to an exchange at all.
+        # MEDRAS adds one: a correctly matched junction still fails with probability
+        # repairFailRate = 1 - 0.98537 ~ 1.46%, and the ends are then relocated, landing on a
+        # DIFFERENT chromosome 13.48% of the time (misrepaircalculator.py:54-56, repairFailureLocation
+        # at line 144). That reassignment is distance-independent, which is what no proximity kernel
+        # of ours can reproduce.
+        #
+        # p_fail_isolated defaults to 0, which disables the mechanism and reproduces the previous
+        # behaviour exactly, random stream included: RunManager draws nothing when it is 0.
+        #
+        # CAUTION, to be written next to any result that uses it: MEDRAS's 1.46% was fitted inside
+        # MEDRAS's own kinetics and proportional pairing. Imported into the greedy pairing used here
+        # it is a borrowed constant, not a calibrated one. See
+        # docs/comparativa_chronorepair_medras_damaris.md (P2, P3).
+        if pars is None or 'p_fail_isolated' not in pars: self.p_fail_isolated = 0.0
+        else: self.p_fail_isolated = float(pars['p_fail_isolated'])
+        if pars is None or 'interChromRateOnFailure' not in pars: self.interChromRateOnFailure = 0.1348
+        else: self.interChromRateOnFailure = float(pars['interChromRateOnFailure'])
+        for _k, _v in (('p_fail_isolated', self.p_fail_isolated),
+                       ('interChromRateOnFailure', self.interChromRateOnFailure)):
+            if not 0.0 <= _v <= 1.0 or not np.isfinite(_v):
+                raise ValueError(f"{_k} must be a probability in [0, 1], got {_v}")
 
 
 class SSBRepairModel:

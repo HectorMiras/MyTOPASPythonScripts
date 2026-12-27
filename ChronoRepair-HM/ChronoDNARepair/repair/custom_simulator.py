@@ -321,6 +321,11 @@ class CustomSimulator(BaseSimulator):
             'misrepair_total': int(len(getattr(self.runManager, 'misrepairedlist', []))),
             'misrepair_interchromosome': int(getattr(self.runManager, 'nInterChromosomeMisrepair', 0)),
             'misrepair_unknownchromosome': int(getattr(self.runManager, 'nUnknownChromosomeMisrepair', 0)),
+            # Of the total, how many came from an isolated rejoining failure (P3) instead of a wrong
+            # pairing, and how many of those were drawn onto another chromosome. Both are 0 unless
+            # p_fail_isolated is set. -- HM
+            'misrepair_isolatedfailure': int(getattr(self.runManager, 'nIsolatedFailureMisrepair', 0)),
+            'misrepair_isolatedfailure_interchromosome': int(getattr(self.runManager, 'nIsolatedFailureInterChromosome', 0)),
         }
 
     def Run(self, nCells, rereadDamageForNewRuns=True, basepath=None, maxDose=-1, version='2.0', verbose=1, getVideo=False,

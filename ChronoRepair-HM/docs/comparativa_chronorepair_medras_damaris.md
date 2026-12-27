@@ -1,4 +1,4 @@
-# ChronoRepair-HM frente a MEDRAS y DaMaRiS
+    # ChronoRepair-HM frente a MEDRAS y DaMaRiS
 
 Comparación estructural y bibliográfica de los tres modelos, eje por eje, con juicio explícito sobre
 dónde cada uno es superior o inferior, en general y **para nuestro caso concreto**: MDA-MB-231 con
@@ -618,6 +618,17 @@ P4 importan de MEDRAS están calibrados *dentro de su cinética*, de modo que me
 con otro emparejamiento es meterlos donde no valen. El emparejamiento (ahora **P2**) es
 prerrequisito, no pulido. Y **P0** es la prueba que decide si vale la pena llegar a P4.
 
+> **Matización al orden, tras implementar los dos (2026-12-27).** Se escribieron en el orden
+> P3 → P2, al revés de lo que dice este párrafo, y por una razón de coste: P3 es aditivo y no
+> exige recalibrar nada mientras está apagado, mientras que P2 cambia la cinética y obliga a
+> recalibrar `q` y a re-correr los cinco escenarios. Hacer P2 primero costaba dos recalibraciones
+> completas en vez de una. El argumento de dependencia sigue en pie para la *interpretación*: el
+> 1,46 % importado sólo significa lo que significa en MEDRAS cuando el emparejamiento es el suyo,
+> y mientras `pairing_mode = greedy` hay que escribir «constante prestada» al lado del resultado.
+> Nótese además que el sesgo del emparejamiento codicioso va en dirección conservadora para esto:
+> sobre-selecciona la unión correcta, que es justo la población sobre la que P3 actúa, así que el
+> 1,46 % rinde aquí algo más de fallos que allí, no menos.
+
 ### P0 — Contar las malas reuniones intercromosómicas, y usarlo como prueba de paso (coste: muy bajo; valor: decide el resto)
 
 `running.py:462-470` ya tiene los dos `BeTrack` en la mano y cada uno lleva su `ChromosomeID`
@@ -862,7 +873,7 @@ semilla, que `'free'` **no** congela el extremo fijado —la única diferencia e
 el error del nombre desconocido. Y la configuración de producción, que usa `'free'`, reproduce sus
 800 células exactamente.
 
-### P2 — Emparejamiento proporcional en vez de codicioso (coste: medio; valor: prerrequisito)
+### P2 — Emparejamiento proporcional en vez de codicioso (coste: medio; valor: prerrequisito) — **IMPLEMENTADO (2026-12-27) como modo, apagado por defecto**
 
 Sustituir la heurística de «la pareja libre más probable» por el muestreo proporcional al kernel de
 `pickRepair` (`misrepaircalculator.py:90-97`). Son unas quince líneas en `RepairStandard` y elimina
@@ -873,7 +884,17 @@ que σ signifique lo que dice significar — y, sobre todo, **es la condición p
 P3 y P4 sean transferibles**. Sin esto, importar el 1,46 % de MEDRAS es meter una constante ajustada
 en un emparejamiento distinto del que la produjo.
 
-### P3 — Fallo de unión de roturas aisladas, al modo de MEDRAS (coste: bajo; valor: muy alto)
+**Medido (2026-12-27, `standard`, 800 células, `q` sin tocar).** Malas reuniones de 8,03 a 9,31 por
+célula, pero **f se queda en 0,087 frente a 0,090** y los dicéntricos apenas pasan de 0,18 a 0,20.
+Es decir, **P2 no es un arreglo para el déficit de intercambios**, y era predecible del kernel antes
+de correrlo: a σ = 0,25 µm el peso vale 1 para la pareja correcta, ~0,49 para un vecino a 300 nm y
+~e⁻³² para un extremo a 2 µm, de modo que el muestreo proporcional redistribuye hacia los vecinos
+próximos, que la geometría nuclear pone en el mismo cromosoma. Su valor es el que dice este
+apartado —que σ signifique lo que dice y que las constantes de MEDRAS se usen en su propia
+máquina—, no el rendimiento citogenético. Con P3 encima, `q` pasa de 9,0 a 12,5 de M_half y la SF
+vuelve a 0,5463 ± 0,0578.
+
+### P3 — Fallo de unión de roturas aisladas, al modo de MEDRAS (coste: bajo; valor: muy alto) — **IMPLEMENTADO (2026-12-27), apagado por defecto**
 
 Un solo parámetro nuevo, con valor por defecto 0 (comportamiento actual exacto): cuando una unión es
 *correcta* (mismo `DSBid`), con probabilidad `p_fail` se reclasifica como mala reunión. MEDRAS usa
@@ -884,6 +905,15 @@ mecanismos de mala reunión —uno proporcional a la densidad local y otro al n�
 el SF deja de depender de un solo número; (iii) su valor **no habría que ajustarlo**, viene calibrado
 de MEDRAS contra rendimientos de aberraciones. Riesgo, ya dicho: ese 1,46 % está calibrado dentro de
 la cinética de MEDRAS, de ahí que P2 vaya antes.
+
+**Medido (2026-12-27, `standard`, 800 células, `q` sin tocar).** 1,83 fallos por célula sobre ~134
+uniones correctas, un 18,6 % de todas las malas reuniones. Intercromosómicas de 0,72 a 1,00 por
+célula y **dicéntricos implícitos de 0,18 a 0,31**, con la banda publicada en 0,35-0,70. Las malas
+reuniones binarias no se mueven (8,01 contra 8,03), así que el mecanismo no perturba el que ya
+había. SF de 0,5550 a 0,5112 ± 0,0552, menos de 1 σ: el dato de control sigue siendo compatible sin
+reajustar `q`. **Cubre en torno a la mitad del déficit, no el déficit entero**, que es lo que daba
+la aritmética antes de escribir el código (~1,9 fallos por célula) y corrige la afirmación de más
+arriba de que el déficit «es justo del tamaño que ese mecanismo tendría que cubrir».
 
 ### P4 — Tomar prestado `analyzeAberrations` entero (coste: medio-alto; valor: el mayor)
 
