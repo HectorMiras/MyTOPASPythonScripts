@@ -162,3 +162,44 @@ sería pequeño, así que probablemente no baste; pero cuesta una tarde y acota 
 σ explica, lo que deja a C la parte que de verdad le toca.
 
 **Orden recomendado**: §5 primero, medirla, y después C con la condición de retención del §1.
+
+### 5.1 Medida (2026-12-28): la alternativa barata NO basta, como se esperaba
+
+Implementada como `aberrationScoringPoint` (INI `[mitotic_catastrophe] aberration_scoring_point`),
+`g2m_gate` por defecto o `mitosis_exit`. Medido sobre 800 células, `standard`, con
+`include_residual_breaks = true` y el umbral de 3 Mbp:
+
+| | puerta de G2/M | salida de M |
+|---|---|---|
+| SF | 0,1650 ± 0,0467 | **0,1862 ± 0,0498** |
+| fragmentos acéntricos excedentes/célula | 2,19 | 1,93 |
+| multicéntricos, anillos | 0,16, 0,16 | 0,16, 0,16 (sin cambio) |
+| divisiones completadas/célula | 0,46 | 1,35 |
+| nunca se dividieron | 668 de 800 | **0 de 800** |
+| muertes | 668 | 651 |
+| instante decisivo, mediana | 54 h | 60 h |
+
+**Explica un 5 % del hueco** (0,021 de los 0,395 que separan 0,165 de 0,56), con la SF moviéndose
+0,3 σ. La aritmética cuadra: entre la puerta y la salida de M pasan ~6 h, que con un t50 de 25 h
+reparan un ~15 % de las roturas abiertas, y los fragmentos excedentes bajan un 12 %. Los
+multicéntricos y los anillos no se mueven nada, lo cual es la comprobación correcta: dependen de
+uniones ya formadas, que esperar no deshace.
+
+**Conclusión: el déficit es de C.** El desfase entre la puerta de la mitosis y la anafase era una
+hipótesis razonable y resulta ser de segundo orden; lo que mata es que la célula llegue a la
+transición con roturas abiertas, no cuándo exactamente se lea el cariotipo después.
+
+Dos apuntes sobre la medida, y el primero descarta el artefacto que había que vigilar:
+
+- **Ninguna célula se escapó sin ser juzgada**: 0 de 800 terminan sin dividirse, frente a las 668 del
+  modo de la puerta, así que las 800 pasan por la evaluación y la subida de SF es reparación real, no
+  células que eluden el criterio por no llegar nunca a M. Era el riesgo del método y no se materializó
+  en esta rejilla; en una más corta sí podría.
+- **Desaparece la coincidencia entre morir y no dividirse** que `CLAUDE.md` documenta: ahora toda
+  célula muerta ha completado al menos una mitosis, porque se la juzga después de dividirse. Las
+  divisiones por célula suben de 0,46 a 1,35 sin que sobreviva casi nadie más, de modo que el criterio
+  de colonia y el de supervivencia dejan de medir lo mismo.
+
+`mitosis_exit` es mecanísticamente el instante correcto y se queda implementado, pero **no se
+promueve a defecto**: cambia el resultado tan poco que no compensa mover la referencia de las
+corridas anteriores, y es una elección de modelado, no la corrección de un defecto.

@@ -819,6 +819,18 @@ class RunManager:
             # alive has not shown it can still proliferate, which is what a colony needs. -- HM
             if stage == 4 and newstage == 1:
                 self.nCompletedMitoses += 1
+                # Score the karyotype on leaving M, if that is where this configuration scores it.
+                # The aberration has to be read when the acentric fragment is actually lost, which is
+                # at anaphase, not at the gate hours earlier. -- HM
+                if (getattr(self.cell.model, 'mitoticCatastropheMode', '') == 'aberrations'
+                        and getattr(self.cell.model, 'aberrationScoringPoint',
+                                    'g2m_gate') == 'mitosis_exit'
+                        and self.ClassifyAberrations().totalAberrations > 0):
+                    self.cell.Surviving = False
+                    self.cell.MitoticCatastrophe = True
+                    self.cell.TimeOfDeath = (self.clock.CurrentTime
+                                             + self.cell.SampleTimeToMitoticCatastrophe())
+                    self.celloutput.CauseOfDeath = 'MitoticCatastrophe'
             if stage != newstage:
                 print('Cell stage: ' + str(stage) + ' -> ' + str(newstage) + ' at time ' + str(self.clock.CurrentTime/3600) + ' hours')
                 # Update heterochromatin status
@@ -894,7 +906,13 @@ class RunManager:
             self.numDSBAtCheckpoint = dsb
             lethalAberrations = None
             if getattr(self.cell.model, 'mitoticCatastropheMode', '') == 'aberrations':
-                lethalAberrations = self.ClassifyAberrations().totalAberrations
+                if getattr(self.cell.model, 'aberrationScoringPoint', 'g2m_gate') == 'mitosis_exit':
+                    # Scored after the division instead, in DoCellCycle. Zero here so that the
+                    # checkpoint returns 'Continue' on this account; the DSB thresholds above are
+                    # untouched and still decide at the gate. -- HM
+                    lethalAberrations = 0
+                else:
+                    lethalAberrations = self.ClassifyAberrations().totalAberrations
             return self.cell.CheckpointG2M(dsb, len(self.misrepairedlist), len(self.chromosomeAberrations),
                                            self.nLethalMisrepair, lethalAberrations)
 

@@ -42,6 +42,7 @@ _VALID = {
     'dose_rate_function': {'uniform', 'linear', 'exponential'},
     'initial_stage': {'G0', 'G1', 'S', 'G2', 'M'},
     'mitotic_catastrophe_mode': {'per_mitosis', 'per_misrejoin', 'aberrations'},
+    'aberration_scoring_point': {'g2m_gate', 'mitosis_exit'},
     'pairing': {'greedy', 'proportional'},
 }
 
@@ -319,6 +320,8 @@ class ExperimentConfig:
                                             '0.5')
         self.includeResidualBreaks = self._get('mitotic_catastrophe', 'include_residual_breaks',
                                                bool, 'true')
+        self.aberrationScoringPoint = self._choice('mitotic_catastrophe', 'aberration_scoring_point',
+                                                   'aberration_scoring_point', default='g2m_gate')
         if not 0.0 < self.centromerePosition < 1.0:
             raise ConfigError("[mitotic_catastrophe] centromere_position must lie strictly between "
                               f"0 and 1, got {self.centromerePosition}")
@@ -353,6 +356,7 @@ class ExperimentConfig:
             'largeFragmentSizeMbp': self.largeFragmentSizeMbp,
             'centromerePosition': self.centromerePosition,
             'includeResidualBreaks': self.includeResidualBreaks,
+            'aberrationScoringPoint': self.aberrationScoringPoint,
             'checkpointIntegrationWindowG1S': self.integrationWindowG1S,
             'checkpointIntegrationWindowG2M': self.integrationWindowG2M,
         }

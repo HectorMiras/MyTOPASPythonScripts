@@ -489,6 +489,30 @@ by the misrejoin counters (0.70 interchromosomal / 2 x 0.5), two routes sharing 
 below the published 0.35-0.70, which is the exchange deficit the sigma section measured, unchanged
 by any of this.
 
+### Where the karyotype is scored, and the cheap fix that did not work (2026-12-28)
+
+`cellparams['aberrationScoringPoint']` (INI `[mitotic_catastrophe] aberration_scoring_point`),
+`'g2m_gate'` (**default**) or `'mitosis_exit'`. The second scores the karyotype when the cell leaves
+M for G1 instead of at the gate, which is the mechanistically right instant: an acentric fragment is
+lost at anaphase, and in the hours between the two a break can still be rejoined. The DSB thresholds
+are untouched and keep deciding at the gate.
+
+It was tried first because it is far cheaper than proposal C and predicts the same sign. **It
+explains 5% of the gap**: 800 cells, `include_residual_breaks = true`, SF 0.1650 -> 0.1862 (0.3
+sigma), excess acentric fragments 2.19 -> 1.93, multicentrics and rings unmoved (they rest on
+junctions already formed, which waiting does not undo). The ~6 h between the gate and the exit repair
+~15% of the open breaks at a t50 of 25 h, and that is all it buys. **So the deficit belongs to C**:
+what kills is that the cell reaches the transition with open breaks at all.
+
+Two side effects worth knowing. No cell escaped unjudged -- 0 of 800 end without dividing, against
+668 in gate mode -- so the rise is real repair and not cells eluding the criterion; on a shorter grid
+it could be. And **the coincidence between dying and not dividing disappears**: every dead cell has
+now completed at least one mitosis, so divisions per cell go from 0.46 to 1.35 with almost no extra
+survivors, and the colony criterion stops tracking survival.
+
+`mitosis_exit` is kept but **not promoted to default**: it moves the result too little to be worth
+shifting the reference, and it is a modelling choice rather than a defect.
+
 ### Relocated ends
 
 A rejoining failure (P3, or P3b in `foci_cycle`) relocates the ends, and the karyotype needs a

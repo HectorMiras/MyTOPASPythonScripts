@@ -123,6 +123,22 @@ class CellModel:
             if self.largeFragmentSizeMbp < 0 or not np.isfinite(self.largeFragmentSizeMbp):
                 raise ValueError('largeFragmentSizeMbp must be a non-negative size in Mbp, got '
                                  f'{self.largeFragmentSizeMbp}')
+            # Where the karyotype is scored, in 'aberrations' mode only. -- HM
+            #   'g2m_gate' (default): at the G2/M transition, which is where every other verdict is
+            #                 read. Simple, and what the mode did when it was first written.
+            #   'mitosis_exit': when the cell leaves M for G1, i.e. after the division rather than
+            #                 before it. This is the mechanistically right instant: an acentric
+            #                 fragment is lost at anaphase, not at the gate, and in the hours between
+            #                 the two a break can still be rejoined. The model equates the two
+            #                 instants, which over-counts open breaks.
+            # The DSB thresholds (necrosis, apoptosis, arrest) are unaffected and stay at the gate.
+            if pars is None or 'aberrationScoringPoint' not in pars:
+                self.aberrationScoringPoint = 'g2m_gate'
+            else:
+                self.aberrationScoringPoint = str(pars['aberrationScoringPoint'])
+            if self.aberrationScoringPoint not in ('g2m_gate', 'mitosis_exit'):
+                raise ValueError("aberrationScoringPoint must be 'g2m_gate' or 'mitosis_exit', got "
+                                 f"{self.aberrationScoringPoint!r}")
             # includeResidualBreaks: whether a break end still unrejoined when the verdict is read
             # fragments the chromosome. MEDRAS includes residual breaks in its break list, and
             # biologically a cell entering mitosis with an open DSB does lose the acentric piece, so
