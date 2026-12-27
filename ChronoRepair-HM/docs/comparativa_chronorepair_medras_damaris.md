@@ -953,7 +953,17 @@ devuelven `None` en `misrepaired` y no tienen fallo declarado que reasignar).
 lista de uniones con (cromosoma, posición genética, lado del centrómero) y devuelve dicéntricos,
 anillos, fragmentos acéntricos y viabilidad. El criterio de letalidad pasaría de «`q` por mala
 reunión» a «¿hay un multicéntrico, un anillo o un fragmento excedente?»
-(`analyzeAberrations.py:361-365`), es decir **de un parámetro ajustado a cero parámetros ajustados**.
+(`analyzeAberrations.py:361-365`).
+
+**MATIZ (2026-12-27), porque lo que seguía era demasiado fuerte.** Decir «de un parámetro ajustado a
+cero parámetros ajustados» no se sostiene: el criterio se apoya en `largeMisrepThreshold`, el tamaño
+a partir del cual una deleción cuenta como aberración, que es un global del módulo con valor 3 Mbp
+(`analyzeAberrations.py:39`), y ése **actúa exactamente como `q`**. Medido sobre nuestro espectro de
+separaciones genómicas, mover ese umbral barre la SF predicha entre 0,001 (cualquier deleción),
+~0,37 (3 Mbp, el valor de MEDRAS), ~0,45 (10 Mbp) y ~0,77 (solo dicéntricos). Lo honesto es que P4
+**cambia un parámetro ajustado por nosotros por dos importados** —ese umbral y el centrómero a mitad
+de cromosoma—, y que su valor real no está en ahorrar perillas sino en que la letalidad pase a
+depender de la **composición** de aberraciones, que es medible aparte de la supervivencia.
 Sugerencia: como **modo alternativo** de catástrofe mitótica
 (`mitoticCatastropheMode = 'aberrations'`), nunca como sustitución.
 
@@ -963,9 +973,15 @@ Sugerencia: como **modo alternativo** de catástrofe mitótica
 espera; `Data entries` declara presentes los campos 1 a 7, de modo que cada fila trae el ID de
 cromosoma de cuatro enteros —con números de cromosoma **reales y variados**, comprobado: 1, 2, 3, 5,
 6, 7, 9, 12, 13, 16, 17, 18, 20, 22, 30, 35, 38, 39, 42…— y la posición cromosómica **ya como
-fracción** (p. ej. `0,744749939879`). No haría falta volver a correr TOPAS. Lo que falta es del lado
-nuestro: el parser no conserva los tamaños de cromosoma de la cabecera y `BeTrack` lleva
-`BasePairID` pero no la fracción ni el lado del centrómero.
+fracción** (p. ej. `0,744749939879`). No haría falta volver a correr TOPAS.
+
+**CORRECCIÓN (2026-12-27).** Lo que decía aquí antes —«el parser no conserva los tamaños de
+cromosoma de la cabecera»— **es falso**: `DamageToDNA.Chromosomesizes` existe y se usa
+(`damage.py:110, 626, 711`). Y hace aún menos falta propagar una fracción nueva, porque
+`BeTrack.BasePairID` ya es el índice absoluto de pares de bases (`running.py:265`), así que la
+fracción y la posición en Mbp son derivables dividiendo por el tamaño. Lo único que falta es llevar
+`Chromosomesizes` hasta `RunManager`, y dar una posición a los eventos de fallo de unión (P3, P3b),
+que hoy solo llevan un booleano «otro cromosoma» sin posición. Ver `docs/plan_p4_aberraciones.md`.
 
 ### Qué pasaría entonces con `q`, y cómo se calibraría el modelo
 

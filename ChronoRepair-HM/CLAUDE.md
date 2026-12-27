@@ -131,6 +131,14 @@ Two things follow, and both matter before reading any result:
 
 ## Model documentation
 
+`docs/plan_p4_aberraciones.md` (Spanish) is the implementation plan for P4, the aberration-based
+death criterion: what it buys (a typed lethality sink, hence a composition that a dose curve and a
+dose-rate series can test) and what it does not (it swaps `q` for `largeMisrepThreshold` plus the
+centromere assumption, not for nothing). It records the measured dicentric asymmetry factor,
+**0.60 +- 0.05 against the 0.50 assumed**, which retires the estimator argument for doing P4 at all,
+and a pre-registered expectation that MEDRAS's 3 Mbp threshold will predict SF ~ 0.37 against the
+0.56 measured. Read it before starting P4.
+
 `docs/modelo_destino_celular.md` (Spanish) describes the cell-fate model as implemented, its open
 problems, the two proposed changes (A: integrate the damage the checkpoint sees; C: make the
 checkpoint hold the cell), and the literature values for its parameters with references. Read it
