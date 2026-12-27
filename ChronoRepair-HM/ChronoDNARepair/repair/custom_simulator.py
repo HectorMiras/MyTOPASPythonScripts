@@ -326,6 +326,10 @@ class CustomSimulator(BaseSimulator):
             # p_fail_isolated is set. -- HM
             'misrepair_isolatedfailure': int(getattr(self.runManager, 'nIsolatedFailureMisrepair', 0)),
             'misrepair_isolatedfailure_interchromosome': int(getattr(self.runManager, 'nIsolatedFailureInterChromosome', 0)),
+            # Declared repair failures reassigned by chromosome (reassignChromosomeOnFailure, only
+            # 'foci_cycle' produces them). A SUBSET of misrepair_total, not an addition to it. -- HM
+            'misrepair_declaredfailure': int(getattr(self.runManager, 'nDeclaredFailureMisrepair', 0)),
+            'misrepair_declaredfailure_interchromosome': int(getattr(self.runManager, 'nDeclaredFailureInterChromosome', 0)),
         }
 
     def Run(self, nCells, rereadDamageForNewRuns=True, basepath=None, maxDose=-1, version='2.0', verbose=1, getVideo=False,

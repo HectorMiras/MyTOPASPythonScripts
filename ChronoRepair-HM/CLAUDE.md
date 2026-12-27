@@ -361,6 +361,75 @@ redistributes towards near neighbours, which the nuclear geometry puts on the sa
 **P2 is therefore not a fix for the exchange deficit**; its value is that sigma means what it says
 and that MEDRAS's constants are then being used in the machine they were fitted in.
 
+## Chromosome reassignment of a declared repair failure (2026-12-27)
+
+`dsbparams['reassignChromosomeOnFailure']` (INI `[repair] reassign_chromosome_on_failure`),
+**default false**. Only `foci_cycle` is affected, because it is the only model that reports its own
+failures through the `misrepaired` matrix; `standard` and `foci_nocycle` return `None` there and the
+core **warns** that the key is being ignored.
+
+It exists because `foci_cycle`'s measured f = 0.000 (0 of 1336 misrejoins over 800 cells) **was
+bookkeeping, not biology**. `RepairThroughCycle` draws failure per focus with
+`pMisrepair * complexity/2` without consulting which ends formed the focus, so the typical event is
+the correct pair flagged as failed - 61 of 68 instrumented events share a `DSBid`. Both ends then
+sit on the same chromosome by construction, and `_RegisterMisrepair` labelled every one of them
+intra-chromosomal. What that model calls a misrejoin is a MEDRAS-style rejoining failure in
+disguise, and a failure relocates the ends: the new site lies on another chromosome with probability
+`interChromRateOnFailure` (0.1348, as P3 uses). `RunManager._RegisterDeclaredFailure` draws it.
+
+**This is not P3 applied to `foci_cycle`.** P3 draws the failure itself, which that model has
+already drawn; turning both on would count the same physics twice with two parameters. It adds no
+misrejoin, changes no lethality and changes no kinetics - the events were already counted, already
+weighted and already `MISREPAIRED`. It only moves them out of the intra-chromosomal column, so **`q`
+does not need recalibrating**. The draw does advance the random stream, so a run with it on is not
+bit-identical; any movement in SF is stream noise, not mechanism.
+
+Both counters are reported as `misrepair_declaredfailure` and
+`misrepair_declaredfailure_interchromosome`, and are a **subset** of `misrepair_total`, where P3's
+are an addition to it. The driver removes both from the denominator of `f`, which counts geometric
+exchanges alone, and weights a reassigned failure as one junction (x 0.5), not as half of a
+reciprocal pair.
+
+**Measured, `foci_cycle`, 800 cells each, `q` unchanged at M_half = 2.3:**
+
+| | off (default) | on |
+|---|---|---|
+| misrejoins/cell | 1.67 | 1.59 (1.12 sigma apart: stream noise) |
+| of which declared failures | - | 1.40 (**87.9%**) |
+| of which binary exchanges | 1.67 (miscounted) | 0.19 |
+| interchromosomal/cell | 0.00 | 0.19 |
+| implied dicentrics | 0.00 | **0.09** |
+| SF | 0.5625 +- 0.0306 | 0.5837 +- 0.0536 (**0.34 sigma**) |
+
+Everything predicted holds: the total is unchanged, survival moves by a third of a sigma, so the
+calibration of `misrejoins_at_half_lethality = 2.3` stands, and the interchromosomal count is exactly
+the draw, 1.40 x 0.1348 = 0.189 against 0.19 measured. The 87.9% matches the 61 of 68 found by
+instrumenting one cell.
+
+Two things the reclassification reveals, and the second is the more important:
+
+- **`foci_cycle` produces almost no binary exchanges at all**: 0.19 per cell once the failures are
+  separated out, against 8.03 in `standard`. Its proximity pairing hardly ever puts ends from two
+  different DSB in one focus, so what looked like 1.67 misrejoins per cell was 88% failures.
+- **Its exchange deficit is far worse than `standard`'s**, not better: 0.09 dicentrics against a
+  published 0.35-0.70, a factor 4-8 short, where `standard` sits at 0.18 and a factor 2-4 short. The
+  option does not close that gap, it makes the gap **visible and measurable** where before there was
+  a structural zero. `f` is still reported as 0.000 for this model, which is now correct rather than
+  an artefact, but it rests on a denominator of 0.19 misrejoins per cell and means little.
+
+### The two warnings for parameters a model ignores
+
+`DSBRepairModel.SetParameters` now warns (`RuntimeWarning`, not an error: the value is legal, it
+simply has no effect) when
+
+- `pairingMode != 'greedy'` with any model but `standard`. The foci models choose which ends share
+  a focus with their own greedy loop over `GetFociFormationProbability`, so the run silently behaves
+  as if it were `greedy`. A whole sigma scan could have been run that way and the output would have
+  looked like a result.
+- `reassignChromosomeOnFailure` with any model but `foci_cycle`, which is the only one that produces
+  a `misrepaired` matrix. In the other two every misrejoin already pairs ends from different DSB, so
+  there is no declared failure to reassign; `p_fail_isolated` is the mechanism there.
+
 ## Sigma, and the genomic separation spectrum (2026-12-27)
 
 `sigma` (INI `[repair] sigma_um`) is the range of the pairing kernel, `exp(-d^2/(2*sigma^2))`, and

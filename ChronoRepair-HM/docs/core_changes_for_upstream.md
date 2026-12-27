@@ -306,6 +306,39 @@ requires the lethality parameter to be recalibrated. `GetPairwiseProbabilityForS
 split into `GetKernelAndRateForStandardModel` plus the same product, so that the two modes cannot
 drift apart in their parameter choices.
 
+### 4.6 Chromosome reassignment of a declared repair failure
+
+`dsbparams['reassignChromosomeOnFailure']`, **default `False`**. Affects `foci_cycle` alone, being
+the only model that reports its own failures through the `misrepaired` matrix; the other two return
+`None` there, and a warning is issued if the parameter is set with one of them.
+
+Motivation, measured rather than inferred: `foci_cycle` yielded an inter-chromosomal fraction of
+exactly 0.000, 0 of 1336 misrejoins over 800 cells, and that figure was an artefact of the
+bookkeeping. `RepairThroughCycle` draws failure per focus as `pMisrepair * complexity/2` without
+consulting which break ends formed the focus, so the typical event is the correct pair flagged as
+failed: 61 of 68 instrumented events share a `DSBid`. Both ends then lie on the same chromosome by
+construction, and the classification of §5 labelled all of them intra-chromosomal.
+
+What that model calls a misrejoin is therefore a rejoining failure, and a failure relocates the
+ends. The parameter supplies the missing half: the relocated site lies on a different chromosome
+with probability `interChromRateOnFailure`, drawn in `RunManager._RegisterDeclaredFailure`.
+
+This is **not** §4.4 applied to `foci_cycle`. That mechanism draws the failure itself, which this
+model has already drawn; enabling both would represent one process twice, with two parameters.
+Consequently the option adds no misrejoin (its events are a subset of the total, where §4.4's are an
+addition to it), alters no lethality and alters no repair kinetics, since the ends are already
+`MISREPAIRED` and `UpdateDamageMaps` treats them as it treats repaired ones. Only the chromosome
+classification changes, so the lethality parameter does **not** require recalibration. The draw does
+advance the random stream, so a run with the option enabled is not bit-identical to one without it.
+
+### 4.7 Warnings for parameters a model ignores
+
+`DSBRepairModel.SetParameters` issues a `RuntimeWarning`, rather than raising, when a legal
+parameter has no effect on the selected model: `pairingMode` other than `'greedy'` with any model
+but `standard`, and `reassignChromosomeOnFailure` with any model but `foci_cycle`. Both cases would
+otherwise pass silently and produce output indistinguishable from a run in which the parameter had
+been honoured.
+
 ---
 
 ## 5. What the misrejoins are: the chromosome breakdown
@@ -361,7 +394,7 @@ Three consequences worth passing on:
 
 ## 6. Other new counters (purely additive)
 
-All six counters are incremented and never read by any branch of the simulation, so a run is
+All eight counters are incremented and never read by any branch of the simulation, so a run is
 bit-identical with and without them (verified: 6 cells on identical seeds against the previous
 commit, two output summaries identical line by line apart from the new block).
 
@@ -373,6 +406,8 @@ commit, two output summaries identical line by line apart from the new block).
 | `nLethalMisrepair` | misrejoins already drawn as lethal (`per_misrejoin` mode, §4.1) |
 | `nIsolatedFailureMisrepair` | misrejoins from a failed correct junction (§4.4), 0 unless enabled |
 | `nIsolatedFailureInterChromosome` | of those, the ones drawn onto another chromosome |
+| `nDeclaredFailureMisrepair` | failures the model declared itself, reassigned by chromosome (§4.6), 0 unless enabled |
+| `nDeclaredFailureInterChromosome` | of those, the ones drawn onto another chromosome |
 
 `nCompletedMitoses` exists because a cell that is merely undead has not shown it can still
 proliferate, which is what a colony assay scores.

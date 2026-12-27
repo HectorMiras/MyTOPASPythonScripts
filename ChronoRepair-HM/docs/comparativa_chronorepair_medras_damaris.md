@@ -915,6 +915,38 @@ reajustar `q`. **Cubre en torno a la mitad del déficit, no el déficit entero**
 la aritmética antes de escribir el código (~1,9 fallos por célula) y corrige la afirmación de más
 arriba de que el déficit «es justo del tamaño que ese mecanismo tendría que cubrir».
 
+### P3b — Reasignación cromosómica del fallo que `foci_cycle` ya declara (coste: muy bajo; valor: alto) — **IMPLEMENTADO (2026-12-27), apagado por defecto**
+
+No es P3 aplicado a `foci_cycle`, y la distinción importa. Ese modelo **ya sortea el fallo**:
+`RepairThroughCycle` lo hace por foco con `pMisrepair * complexity/2` sin mirar qué extremos lo
+formaron, así que 61 de 68 eventos instrumentados llevan el mismo `DSBid` — la pareja correcta
+marcada como fallida. Encenderle P3 encima sería sortear dos veces la misma física, con dos
+parámetros gobernando el mismo proceso.
+
+Lo que le falta es la otra mitad del mecanismo de MEDRAS: un fallo de unión **relocaliza los
+extremos**, y el sitio nuevo cae en otro cromosoma con probabilidad `interChromRate` = 13,48 %. Sin
+eso, los dos extremos siguen estando en el mismo cromosoma por construcción, que es exactamente por
+qué su f medida era **0,000 exacto** (0 de 1336 malas reuniones sobre 800 células). Ese cero era
+contabilidad, no biología.
+
+`dsbparams['reassignChromosomeOnFailure']` (INI `[repair] reassign_chromosome_on_failure`), por
+defecto `false`. `RunManager._RegisterDeclaredFailure` sortea la reasignación y la cuenta aparte, en
+`nDeclaredFailureMisrepair` y `nDeclaredFailureInterChromosome`.
+
+Tres propiedades que lo hacen barato de aceptar: **no añade malas reuniones** (el evento ya estaba
+contado, es un subconjunto de `misrepair_total`, no una suma), **no toca la letalidad** (ya estaba
+pesado por el mismo recuento) y **no toca la cinética** (los extremos ya eran `MISREPAIRED` y
+`UpdateDamageMaps` los limpia igual). Solo cambia de columna el evento, así que **`q` no hay que
+recalibrarlo**, a diferencia de P2 y P3. El sorteo sí avanza la cadena aleatoria, de modo que una
+corrida con la opción encendida no es idéntica bit a bit; cualquier movimiento en la SF es ruido de
+cadena, no mecanismo.
+
+Avisos nuevos, por lo mismo que motivó esto: `DSBRepairModel.SetParameters` emite un
+`RuntimeWarning` cuando se pide `pairing_mode = proportional` a un modelo que no sea `standard`
+(los de focos emparejan con su propio bucle codicioso y la corrida se comporta como `greedy`), y
+cuando se pide `reassign_chromosome_on_failure` a un modelo que no sea `foci_cycle` (los otros dos
+devuelven `None` en `misrepaired` y no tienen fallo declarado que reasignar).
+
 ### P4 — Tomar prestado `analyzeAberrations` entero (coste: medio-alto; valor: el mayor)
 
 `Medras-MC` es BSD simplificada y Python puro, y `analyzeAberrations.py` es autocontenido: recibe una

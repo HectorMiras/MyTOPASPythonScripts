@@ -6,6 +6,8 @@ Created on 1/22/23 2:47 PM
 @author: alejandrobertolet
 """
 
+import warnings
+
 import numpy as np
 
 class CellModel:
@@ -238,6 +240,16 @@ class DSBRepairModel:
         if self.pairingMode not in ('greedy', 'proportional'):
             raise ValueError("pairingMode must be 'greedy' or 'proportional', got "
                              f"{self.pairingMode!r}")
+        # Warn rather than fail: the parameter is legal, it simply has no effect on a model that
+        # does its own pairing. Silence here was a real trap -- a scan could be run with
+        # 'proportional' against a foci model and the output would look like a result. -- HM
+        if self.pairingMode != 'greedy' and self.Model != 'standard':
+            warnings.warn(
+                f"pairingMode={self.pairingMode!r} is ignored by the {self.Model!r} DSB repair "
+                "model: only 'standard' implements it. The foci models choose which ends share a "
+                "focus with their own greedy loop over GetFociFormationProbability, so this run "
+                "behaves as if pairingMode were 'greedy'.",
+                RuntimeWarning, stacklevel=2)
         # --- Rejoining failure of isolated breaks (P3) --- HM
         # Outside the per-model branches on purpose: the mechanism does not belong to any one repair
         # model. It acts on the pairs the model has declared CORRECTLY rejoined (both ends from the
@@ -267,6 +279,38 @@ class DSBRepairModel:
                        ('interChromRateOnFailure', self.interChromRateOnFailure)):
             if not 0.0 <= _v <= 1.0 or not np.isfinite(_v):
                 raise ValueError(f"{_k} must be a probability in [0, 1], got {_v}")
+        # --- Chromosome reassignment of a declared repair failure --- HM
+        # For a model that reports its own failures through the `misrepaired` matrix, which of the
+        # three is 'foci_cycle' alone. RepairThroughCycle draws failure per focus with
+        # pMisrepair * complexity/2 WITHOUT looking at which ends formed the focus, so most of what
+        # it calls a misrejoin is the correct pair flagged as failed: 61 of 68 instrumented events
+        # carry the same DSBid. Those are MEDRAS-style rejoining failures in disguise, and they were
+        # being classified as intra-chromosomal because both ends do sit on the same chromosome,
+        # which is why f came out as 0.000 exactly over 800 cells.
+        #
+        # What this option adds is the part MEDRAS has and that model lacks: the ends of a failed
+        # junction are relocated, and the new site lies on a DIFFERENT chromosome with probability
+        # interChromRateOnFailure. It is the same rule as p_fail_isolated applies, minus the drawing
+        # of the failure itself, because this model has already drawn it.
+        #
+        # It does NOT add misrejoins and does NOT touch lethality or kinetics: the event was already
+        # counted and already fatal-or-not. It only moves it from the intra-chromosomal column to
+        # the inter-chromosomal one. The draw does consume the random stream, so a run with it on is
+        # not bit-identical, but the only systematic change is the chromosome classification.
+        #
+        # Off by default, so every earlier run reproduces exactly.
+        if pars is None or 'reassignChromosomeOnFailure' not in pars:
+            self.reassignChromosomeOnFailure = False
+        else:
+            self.reassignChromosomeOnFailure = bool(pars['reassignChromosomeOnFailure'])
+        if self.reassignChromosomeOnFailure and self.Model != 'foci_cycle':
+            warnings.warn(
+                f"reassignChromosomeOnFailure is ignored by the {self.Model!r} DSB repair model: "
+                "it acts on the failures a model reports through its `misrepaired` matrix, and "
+                f"{self.Model!r} returns None there. In 'standard' and 'foci_nocycle' every "
+                "misrejoin already pairs ends from different DSB, so there is no declared failure "
+                "to reassign; use p_fail_isolated instead.",
+                RuntimeWarning, stacklevel=2)
 
 
 class SSBRepairModel:

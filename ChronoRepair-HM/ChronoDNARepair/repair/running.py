@@ -230,6 +230,11 @@ class RunManager:
         # _DrawIsolatedRejoiningFailure. -- HM
         self.nIsolatedFailureMisrepair = 0
         self.nIsolatedFailureInterChromosome = 0
+        # Declared repair failures (the `misrepaired` matrix of 'foci_cycle') whose two ends come
+        # from the same DSB, and how many of those were reassigned to another chromosome. Only
+        # populated when reassignChromosomeOnFailure is on. -- HM
+        self.nDeclaredFailureMisrepair = 0
+        self.nDeclaredFailureInterChromosome = 0
 
     def InitializeNewRun(self):
         self.betracks = []
@@ -346,6 +351,8 @@ class RunManager:
             self.nUnknownChromosomeMisrepair = 0
             self.nIsolatedFailureMisrepair = 0
             self.nIsolatedFailureInterChromosome = 0
+            self.nDeclaredFailureMisrepair = 0
+            self.nDeclaredFailureInterChromosome = 0
             # (time, numDSB) for the checkpoint integration window. -- HM
             self.damageHistory = []
             # Divisions the cell actually completed, i.e. M -> G1 transitions. -- HM
@@ -490,7 +497,12 @@ class RunManager:
                 elif repair[i, j] and misrepaired is not None and misrepaired[i, j]:
                     self.betracks[i].GetLastStep().Status = MISREPAIRED
                     self.betracks[j].GetLastStep().Status = MISREPAIRED
-                    self._RegisterMisrepair(self.betracks[i], self.betracks[j])
+                    if (self.betracks[i].DSBid == self.betracks[j].DSBid
+                            and getattr(self.dsbRepairModel.model,
+                                        'reassignChromosomeOnFailure', False)):
+                        self._RegisterDeclaredFailure(self.betracks[i], self.betracks[j])
+                    else:
+                        self._RegisterMisrepair(self.betracks[i], self.betracks[j])
                     if self.betracks[i].DSBid != self.betracks[j].DSBid:
                         self.chromosomeAberrations.append([self.betracks[i], self.betracks[j]])
                 elif repair[i, j] and misrepaired is not None and not misrepaired[i, j]:
@@ -541,6 +553,41 @@ class RunManager:
         self._RegisterMisrepair(betrackA, betrackB, classifyByChromosome=False)
         return True
 
+    def _RegisterDeclaredFailure(self, betrackA, betrackB):
+        """Reassign the chromosome of a failure the repair model declared itself. -- HM
+
+        Called only when reassignChromosomeOnFailure is on, and only for a pair that the model
+        flagged through its `misrepaired` matrix while both ends came from the same DSB. Of the
+        three DSB models only 'foci_cycle' produces that matrix.
+
+        Why those events need this. RepairThroughCycle draws failure per focus with
+        pMisrepair * complexity/2, without consulting which ends formed the focus, so the typical
+        event is the CORRECT pair flagged as failed - 61 of 68 instrumented events share a DSBid.
+        Both ends then sit on the same chromosome by construction, and _RegisterMisrepair's
+        comparison labelled every one of them intra-chromosomal: measured f = 0.000 exactly, 0 of
+        1336 misrejoins over 800 cells. That zero was an artefact of the bookkeeping, not a
+        prediction. A rejoining failure relocates the ends, and the new site may lie on another
+        chromosome; MEDRAS puts that at interChromRateOnFailure = 13.48%
+        (repairFailureLocation, misrepaircalculator.py:144), and this draws the same.
+
+        What it deliberately does not do: it adds no misrejoin (the event was already counted), it
+        does not touch lethality (already decided by the same count), and it changes no kinetics
+        (the ends are already MISREPAIRED and UpdateDamageMaps clears them either way). The only
+        systematic effect is which column the event is counted in. The draw does advance the random
+        stream, so a run with the option on is not bit-identical to one without; any movement in
+        survival is stream noise, not mechanism.
+
+        Counted apart from nInterChromosomeMisrepair for the same reason P3's events are: one
+        failure is ONE junction, whereas a binary exchange appears twice, once per reciprocal
+        junction, so the two carry different weights in a dicentric estimate.
+        """
+        interChrom = np.random.random() < getattr(self.dsbRepairModel.model,
+                                                  'interChromRateOnFailure', 0.1348)
+        self.nDeclaredFailureMisrepair += 1
+        if interChrom:
+            self.nDeclaredFailureInterChromosome += 1
+        self._RegisterMisrepair(betrackA, betrackB, classifyByChromosome=False)
+
     def _RegisterMisrepair(self, betrackA, betrackB, classifyByChromosome=True):
         """Record one misrejoin and, in 'per_misrejoin' mode, draw once whether it is lethal.
 
@@ -560,7 +607,8 @@ class RunManager:
         # of silent miscount this package has been bitten by before, so those pairs are counted
         # apart instead. -- HM
         #
-        # classifyByChromosome is False for an isolated rejoining failure (P3): both ends come from
+        # classifyByChromosome is False for a rejoining failure, drawn (P3, _DrawIsolatedRejoining-
+        # Failure) or declared by the model (_RegisterDeclaredFailure): both ends come from
         # the same DSB and so from the same chromosome, but the mechanism relocates them, and the
         # chromosome of the new site has already been drawn by the caller, which keeps its own
         # counters. Comparing the two ends here would label every one of those events

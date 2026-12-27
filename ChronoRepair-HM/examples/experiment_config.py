@@ -176,11 +176,17 @@ class ExperimentConfig:
         # DSB models default to. MEDRAS derives its own as 0.04187 x the nuclear radius
         # (medrasrepair.py:46), which for this 4.65 um nucleus would be 0.195 um.
         self.sigmaDistance = self._positive('repair', 'sigma_um', default='0.25')
+        # Give a declared repair failure the chromosome reassignment it lacks. Only 'foci_cycle'
+        # reports its own failures, so only it is affected; the core warns when another model is
+        # asked for this. Off by default. See the INI.
+        self.reassignChromosomeOnFailure = self._get('repair', 'reassign_chromosome_on_failure',
+                                                     bool, 'false')
         self.dsbpars = {
             'sigma': self.sigmaDistance,
             'pairingMode': self.pairingMode,
             'p_fail_isolated': self.pFailIsolated,
             'interChromRateOnFailure': self.interChromRateOnFailure,
+            'reassignChromosomeOnFailure': self.reassignChromosomeOnFailure,
         }
 
         # ---- cell parameters ---------------------------------------------

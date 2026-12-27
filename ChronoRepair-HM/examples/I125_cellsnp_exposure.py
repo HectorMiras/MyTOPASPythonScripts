@@ -505,6 +505,9 @@ _mis_unk = int(sum(r.get('misrepair_unknownchromosome', 0) for r in results))
 # Both are zero unless [repair] p_fail_isolated is set, and the two mechanisms are reported apart
 # because they do not convert to a dicentric yield the same way: see below. -- HM
 _mis_iso = np.array([r.get('misrepair_isolatedfailure', 0) for r in results], dtype=float)
+_mis_decl = np.array([r.get('misrepair_declaredfailure', 0) for r in results], dtype=float)
+_mis_decl_int = np.array([r.get('misrepair_declaredfailure_interchromosome', 0) for r in results],
+                         dtype=float)
 _mis_iso_int = np.array([r.get('misrepair_isolatedfailure_interchromosome', 0) for r in results],
                         dtype=float)
 
@@ -538,16 +541,21 @@ for _r in results:
         (float(_r.get('misrepair_total', 0)), float(_r.get('misrepair_interchromosome', 0)),
          int(_r.get('misrepair_unknownchromosome', 0)), int(_r['rep']),
          int(_r.get('misrepair_isolatedfailure', 0)),
-         int(_r.get('misrepair_isolatedfailure_interchromosome', 0))))
+         int(_r.get('misrepair_isolatedfailure_interchromosome', 0)),
+         int(_r.get('misrepair_declaredfailure', 0)),
+         int(_r.get('misrepair_declaredfailure_interchromosome', 0))))
 _cells_mis = sorted(_mis_by_cell)
 _tot_by_cell = [[v[0] for v in _mis_by_cell[c]] for c in _cells_mis]
 _int_by_cell = [[v[1] for v in _mis_by_cell[c]] for c in _cells_mis]
-# Misrejoins from wrong pairing only, i.e. excluding the P3 events, which is the denominator f
-# needs: its numerator, _int_by_cell, counts geometric exchanges alone. Identical to _tot_by_cell
-# when P3 is off. -- HM
-_bin_by_cell = [[v[0] - v[4] for v in _mis_by_cell[c]] for c in _cells_mis]
+# Misrejoins from wrong pairing only, which is the denominator f needs: its numerator,
+# _int_by_cell, counts geometric exchanges alone. Identical to _tot_by_cell with both options off.
+# v[4] is the P3 count and v[6] the declared-failure count; both are failures, not wrong pairings.
+# The P3 events are ADDED to the total by their mechanism, the declared ones are a SUBSET of it, but
+# either way they have to leave the denominator of f, whose numerator counts geometric exchanges
+# alone. Both are 0 unless their option is on. -- HM
+_bin_by_cell = [[v[0] - v[4] - v[6] for v in _mis_by_cell[c]] for c in _cells_mis]
 
-_mis_binary = _mis_tot - _mis_iso
+_mis_binary = _mis_tot - _mis_iso - _mis_decl
 if _mis_tot.sum() > 0:
     _f = _mis_inter.sum() / max(_mis_binary.sum(), 1)
     _sem_tot = _sem_per_cell(_tot_by_cell, Nrepeats)
@@ -568,9 +576,9 @@ if _mis_tot.sum() > 0:
     R.append(f"Misrejoins per cell: {_mis_tot.mean():.2f} total, of which {_mis_binary.mean():.2f} "
              f"from wrong pairing with {_mis_inter.mean():.2f} between different chromosomes "
              f"(fraction f = {_f:.3f} of the binary ones)")
-    if _mis_iso.sum() > 0:
-        R.append(f"  all exchanges between different chromosomes, both mechanisms: "
-                 f"{(_mis_inter + _mis_iso_int).mean():.2f} per cell")
+    if _mis_iso.sum() > 0 or _mis_decl.sum() > 0:
+        R.append(f"  all exchanges between different chromosomes, every mechanism: "
+                 f"{(_mis_inter + _mis_iso_int + _mis_decl_int).mean():.2f} per cell")
     R.append(f"  SEM: total {_sem_tot[0]:.3f}, interchromosomal {_sem_int[0]:.3f}, f {_sem_f:.4f}"
              f"   (same decomposition as the SF: cell sampling {_sem_tot[1]:.3f} and {_sem_int[1]:.3f},")
     R.append(f"   model stochasticity {_sem_tot[2]:.3f} and {_sem_int[2]:.3f}; f by the ratio "
@@ -588,8 +596,22 @@ if _mis_tot.sum() > 0:
     # _DrawIsolatedRejoiningFailure instead. So the two are already disjoint and the P3 term is
     # added, not substituted. (An earlier version of this line subtracted it first, which counted
     # those events at half weight.)
-    _dic = _mis_inter.mean() / 2.0 * 0.5 + _mis_iso_int.mean() * 0.5
-    if _mis_iso.sum() > 0:
+    # A declared failure (reassignChromosomeOnFailure) is one junction, like a P3 event, so it
+    # carries the same weight and not the binary one. -- HM
+    _dic = (_mis_inter.mean() / 2.0 * 0.5 + _mis_iso_int.mean() * 0.5
+            + _mis_decl_int.mean() * 0.5)
+    if _mis_decl.sum() > 0:
+        R.append(f"  implied dicentrics per cell: {_dic:.2f} (= binary interchromosomal / 2 x 0.5 "
+                 f"+ reassigned-failure interchromosomal x 0.5)")
+        R.append(f"  of which from declared repair failure with chromosome reassignment: "
+                 f"{_mis_decl.mean():.2f} misrejoins per cell "
+                 f"({_mis_decl.sum() / max(_mis_tot.sum(), 1) * 100:.1f}% of all misrejoins), "
+                 f"{_mis_decl_int.mean():.2f} interchromosomal")
+        R.append(f"  interchrom_rate_on_failure = {cfg.interChromRateOnFailure:g}. These events are "
+                 f"NOT extra misrejoins: the model had already counted and weighted them, and this "
+                 f"only moves them out of the intra-chromosomal column. Lethality and DSB kinetics "
+                 f"are untouched, so any movement in SF against a run without it is stream noise.")
+    elif _mis_iso.sum() > 0:
         R.append(f"  implied dicentrics per cell: {_dic:.2f} (= binary interchromosomal / 2 x 0.5 "
                  f"+ isolated-failure interchromosomal x 0.5)")
         R.append(f"  of which from isolated rejoining failure (P3): {_mis_iso.mean():.2f} misrejoins "
@@ -724,10 +746,11 @@ misrejoins_csv = os.path.join(chronorepair_dir,
 with open(misrejoins_csv, 'w', newline='') as csvfile:
     writer = csv.writer(csvfile)
     writer.writerow(['Cell Index', 'Repeat', 'Misrejoins total', 'Interchromosome',
-                     'Unknown chromosome', 'Isolated failure', 'Isolated failure interchromosome'])
+                     'Unknown chromosome', 'Isolated failure', 'Isolated failure interchromosome',
+                     'Declared failure', 'Declared failure interchromosome'])
     for _c in _cells_mis:
-        for _t, _i, _u, _rep, _if, _ifi in sorted(_mis_by_cell[_c], key=lambda z: z[3]):
-            writer.writerow([_c, _rep, int(_t), int(_i), _u, _if, _ifi])
+        for _t, _i, _u, _rep, _if, _ifi, _df, _dfi in sorted(_mis_by_cell[_c], key=lambda z: z[3]):
+            writer.writerow([_c, _rep, int(_t), int(_i), _u, _if, _ifi, _df, _dfi])
 print(f"Per-cell misrejoins saved to: {misrejoins_csv}")
 
 # Optionally, plot DSB remaining

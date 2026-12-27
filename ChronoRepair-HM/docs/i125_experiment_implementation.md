@@ -287,6 +287,11 @@ death in all four.
 
 Both remain **off in the two production INI files**, which therefore keep their calibration.
 
+A third option, `reassign_chromosome_on_failure`, addresses `foci_cycle` alone and is of a different
+kind: it adds no mechanism and needs no recalibration, it corrects a classification. That model's
+inter-chromosomal fraction of exactly zero came from counting its per-focus failures, most of which
+pair the two ends of one DSB, as intra-chromosomal events. See core document §4.6.
+
 ---
 
 ## 10. Documents in `docs/` (Spanish)
