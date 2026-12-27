@@ -395,11 +395,30 @@ below the size threshold, centric and acentric rings, unrejoined break); **all 1
    turned restored chromosomes into rings (31 of 159 junctions closed a component, 12-20 spurious
    rings per cell). Fixed for this purpose with `BeTrack.CutId = (admission time, chromosome,
    DSBid)`, which gives exactly 2 ends in all 159 groups. Purely additive; nothing else reads it.
-2. **The repair model inherits that collision.** `DoDSBRepair` decides a junction is *correct* by
-   `betracks[i].DSBid == betracks[j].DSBid`, so ends of two genuinely different DSB admitted at
-   different times can be scored as a correct rejoin: measured, **2 of 154** correct pairs in one
-   cell had different admission times. Not fixed -- it would change every calibration -- but it
-   means the misrejoin count is very slightly understated. 1.3% in that cell.
+2. **The repair model inherited that collision, and this one is now FIXED outright.** `DoDSBRepair`
+   decided a junction was *correct* by `betracks[i].DSBid == betracks[j].DSBid`, so ends of two
+   genuinely different DSB admitted at different times were scored as a correct rejoin: **2 of 154**
+   correct pairs in one cell had different admission times. `RunManager._SameCut` now compares
+   `CutId` at all four call sites, with `DSBid` kept only as the fallback for the `mgmDamage` path,
+   which builds no cut identity at all. **Not offered as an option**: the old test is a defect, not a
+   modelling choice, and the precedent in this package is that defects (the dedup loop, the foci
+   promotion, `sigmaDistance = 0`, the MMEJ `return`) are fixed outright.
+
+   **Measured on the standard sample, 800 cells, and it changes nothing:**
+
+   | | before (`DSBid`) | after (`CutId`) |
+   |---|---|---|
+   | SF | 0.5550 +- 0.0380 | **0.5550** +- 0.0396 |
+   | misrejoins/cell | 8.03 +- 0.39 | 8.14 +- 0.39 (**0.28 sigma**) |
+   | interchromosomal/cell | 0.72 +- 0.07 | 0.75 +- 0.08 (0.4 sigma) |
+   | f | 0.090 | 0.092 |
+   | implied dicentrics | 0.18 | 0.19 |
+
+   So **no recalibration is needed and the five AuNP scenarios do not have to be re-run**: survival is
+   identical to four decimal places and the misrejoin count moves by a quarter of its own error bar.
+   Note also that the one-cell figure overstated the population effect by an order of magnitude
+   (2 per cell there against +0.11 per cell over 800), which is the same small-sample trap the
+   misrejoin section warns about.
 
 Also: the two ends of one DSB are a few base pairs apart, not at the same base pair (146 of 151
 pairs), because the two strand lesions live at different map keys. The cut takes the smaller of the

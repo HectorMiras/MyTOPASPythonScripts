@@ -358,10 +358,14 @@ Two observations from using it, both about pre-existing behaviour:
   of 2, 4, 6 and 14 break ends. `BeTrack.CutId = (admission time, chromosome, DSBid)` was added for
   the reconstruction, giving exactly two ends in all 159 groups of that cell. It is written and read
   only by this feature.
-- **`DoDSBRepair` classifies a junction as correct by `DSBid` equality**, and therefore inherits
-  that collision: ends of two different DSB admitted at different times can be scored as a correct
-  rejoin. Measured at 2 of 154 correct pairs in one cell. Not changed, since it would move every
-  calibration, but it means misrejoins are slightly undercounted.
+- **`DoDSBRepair` classified a junction as correct by `DSBid` equality**, and therefore inherited
+  that collision: ends of two different DSB admitted at different times were scored as a correct
+  rejoin, measured at 2 of 154 correct pairs in one cell. This is now **fixed**:
+  `RunManager._SameCut` compares `CutId` at all four call sites, with `DSBid` kept only as the
+  fallback for the `mgmDamage` path. It is a defect rather than a modelling choice, so no option to
+  restore the old test is provided. Measured over 800 cells the correction is below the noise:
+  survival 0.5550 before and after, misrejoins per cell 8.03 to 8.14 against a standard error of
+  0.39, so no recalibration follows from it.
 
 ### 4.8 Warnings for parameters a model ignores
 

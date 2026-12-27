@@ -500,7 +500,7 @@ class RunManager:
                     self.betracks[i].IsFixed = True
                     self.betracks[j].IsFixed = True
                 if repair[i, j] and misrepaired is None:
-                    if self.betracks[i].DSBid == self.betracks[j].DSBid:
+                    if self._SameCut(self.betracks[i], self.betracks[j]):
                         self.betracks[i].GetLastStep().Status = REPAIRED
                         self.betracks[j].GetLastStep().Status = REPAIRED
                         if self._DrawIsolatedRejoiningFailure(self.betracks[i], self.betracks[j]):
@@ -513,18 +513,18 @@ class RunManager:
                 elif repair[i, j] and misrepaired is not None and misrepaired[i, j]:
                     self.betracks[i].GetLastStep().Status = MISREPAIRED
                     self.betracks[j].GetLastStep().Status = MISREPAIRED
-                    if (self.betracks[i].DSBid == self.betracks[j].DSBid
+                    if (self._SameCut(self.betracks[i], self.betracks[j])
                             and getattr(self.dsbRepairModel.model,
                                         'reassignChromosomeOnFailure', False)):
                         self._RegisterDeclaredFailure(self.betracks[i], self.betracks[j])
                     else:
                         self._RegisterMisrepair(self.betracks[i], self.betracks[j])
-                    if self.betracks[i].DSBid != self.betracks[j].DSBid:
+                    if not self._SameCut(self.betracks[i], self.betracks[j]):
                         self.chromosomeAberrations.append([self.betracks[i], self.betracks[j]])
                 elif repair[i, j] and misrepaired is not None and not misrepaired[i, j]:
                     self.betracks[i].GetLastStep().Status = REPAIRED
                     self.betracks[j].GetLastStep().Status = REPAIRED
-                    if self.betracks[i].DSBid == self.betracks[j].DSBid:
+                    if self._SameCut(self.betracks[i], self.betracks[j]):
                         if self._DrawIsolatedRejoiningFailure(self.betracks[i], self.betracks[j]):
                             continue
                     self.repairedList.append([self.betracks[i], self.betracks[j]])
@@ -569,6 +569,32 @@ class RunManager:
         self._RelocateFailedEnd(betrackB, interChrom)
         self._RegisterMisrepair(betrackA, betrackB, classifyByChromosome=False)
         return True
+
+    def _SameCut(self, betrackA, betrackB):
+        """Whether two break ends are the two ends of one DSB. -- HM
+
+        This decides whether a junction is a correct rejoin or a misrejoin, so getting it wrong
+        miscounts the quantity the lethality is built on.
+
+        It used to compare DSBid, and that OVER-MATCHES. The damage map is rebuilt as dose
+        accumulates during a protracted exposure and its counter restarts, so the same
+        (chromosome, DSBid) comes back: measured on one cell, groups of 2, 4, 6 and 14 break ends
+        sharing an identifier, and 2 of 154 'correct' pairs joining ends admitted at different
+        times, i.e. the ends of two genuinely different DSB.
+
+        CutId = (admission time, chromosome, DSBid) does identify a cut: exactly two ends in all 159
+        groups of that cell. DSBid remains the fallback for the mgmDamage path, which builds no cut
+        identity at all and where nothing better is available.
+
+        This was fixed outright rather than offered as an option: the old test is a defect, not a
+        modelling choice, so the package should not keep it reachable. It does change results, and
+        the measured effect is recorded in CLAUDE.md.
+        """
+        cutA = getattr(betrackA, 'CutId', None)
+        cutB = getattr(betrackB, 'CutId', None)
+        if cutA is not None and cutB is not None:
+            return cutA == cutB
+        return betrackA.DSBid == betrackB.DSBid
 
     def _AberrationModeActive(self):
         """Whether the karyotype has to be reconstructed at all. -- HM
