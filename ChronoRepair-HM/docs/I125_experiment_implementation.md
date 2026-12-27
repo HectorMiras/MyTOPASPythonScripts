@@ -125,6 +125,10 @@ In addition to the existing ones (remaining DSB, causes and times of death):
 **At matched dose, no nanoparticle scenario can be told apart from the control.** This holds for
 both repair models.
 
+The misrejoin columns are from `standard` alone. `foci_cycle` draws its misrepair per focus,
+without looking at which ends formed it, so its inter-chromosomal fraction is a structural zero
+(§4, item 3) and tabulating it per scenario would mislead.
+
 | Scenario | SF `standard` | Δ vs control | SF `foci_cycle` | Misrejoins/cell (`standard`) | Inter-chromosomal fraction f |
 |---|---|---|---|---|---|
 | control | 0.5550 ± 0.0239 | — | 0.5625 ± 0.0194 | 8.03 | 0.090 |
@@ -136,8 +140,12 @@ both repair models.
 - **The cause lies upstream, in TOPAS.** The input damage is the same across scenarios:
   36.05–37.38 DSB/Gy, and 6.2–6.7 % of sites with complexity > 4. All 62 262 nanoparticles lie
   outside the nucleus, at least 17 nm from its edge.
-- **Clustering does not increase misrejoins.** Both repair models pair break ends by proximity, so
-  this also rules out an effect of the spatial arrangement of the damage.
+- **Clustering does not increase misrejoins.** This extends the null result to the spatial
+  arrangement of the damage, which is more than the damage figures alone can say: DSB yield and
+  complexity are per-site summaries and carry no arrangement, whereas both repair models pair
+  break ends by proximity, with the same σ = 0.25 µm. So the amount and the complexity of the
+  damage come from the TOPAS figures with no repair model at all, the spatial arrangement from
+  both models, and the breakdown by chromosome from `standard` alone.
 - **Predictions recorded before the data exist**, for a planned experiment with weekly
   irradiations:
   - **Dose curve**: `−ln SF = 0.167·D`, with no shoulder. Misrejoins scale as D^1.005, meaning they
@@ -154,13 +162,32 @@ both repair models.
 2. **In practice there is a single death mechanism.** With G1/S switched off and the G2/M death
    thresholds out of reach (the median DSB count at the decisive step is 1), 100 % of deaths in
    `standard` are mitotic catastrophe. There is no death in interphase.
-3. **Too few exchanges between chromosomes.** Only 9 % of misrejoins are inter-chromosomal, which
-   implies 0.18 dicentrics per cell against a published 0.35–0.70. The other 91 % are small
-   interstitial deletions, so `q` spreads over eight nearly harmless lesions a lethality that
-   really belongs to about 0.7 exchanges.
+3. **Too few exchanges between chromosomes, and what `q` really acts on.** With `standard`, only
+   9 % of misrejoins are inter-chromosomal, which implies 0.18 dicentrics per cell against a
+   published 0.35–0.70 at this dose and protraction. The other 91 % join neighbouring breaks on
+   the same chromosome, below 1 kbp apart, so they are small interstitial deletions rather than
+   exchanges. `q` therefore spreads over about eight such lesions a lethality that, on the
+   assumption that only exchanges kill, would belong to the 0.72 inter-chromosomal ones. Note that
+   this redistribution is an inference from that assumption, not an independent measurement.
+
+   With `foci_cycle` the inter-chromosomal fraction is exactly 0 (0 of 1336 over 800 cells), and
+   this is structural: `RepairThroughCycle` draws the failure per focus as
+   `pMisrepair · complexity/2`, without looking at which ends formed the focus and without moving
+   either end, so 61 of 68 instrumented misrejoins carry the same `DSBid` — the correct pair
+   flagged as failed. What that model calls a misrejoin is a repair failure, not an exchange.
+
+   The mechanism both models lack is the one MEDRAS has: a small fraction of *correctly* rejoined
+   breaks fail anyway (1.46 %), and the ends are relocated to a fresh genomic position, which
+   falls on another chromosome 13.48 % of the time and otherwise gives an intra-chromosomal
+   deletion. It is the only route to lethality that does not need two DSBs to meet in space, which
+   is what matters at the 0.15 Gy/h of this experiment. Two caveats: that 1.46 % is calibrated
+   inside MEDRAS's own kinetics, with its own σ and rates, so it is not a parameter-free import;
+   and whether it would close the factor of 2 to 4 is a prediction, not a result — it has not been
+   run. See `docs/comparativa_chronorepair_medras_damaris.md`.
 4. **The 312 h time grid** allows at most 4.8 divisions (about 28 cells). A countable colony needs
    about 50 cells, or roughly 367 h. Survivors reach about 8.5 cells.
-5. **The foci models are not validated**: they did not work before December 2026.
+5. **The foci models are not validated**: they did not work before December 2026. Only `standard`
+   supports any result here.
 
 ---
 
