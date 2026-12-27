@@ -45,6 +45,20 @@ in `chronorepair_core_changes.md`.
   absolute thresholds (base × factor), `q` from `misrejoins_at_half_lethality`, the list of time
   points and each cell's dose rate. The full configuration is appended to the summary of every run.
   The new script was checked bit for bit against the old one: 80 cells, 0 differences.
+- **INI keys and core parameters.** The INI keys are not the names of the core parameters (the
+  `cellpars` keys of `CellModel`). `experiment_config.py` translates them and converts units. The
+  main correspondences:
+
+  | INI (`[section] key`) | Core parameter (`cellpars`) | Conversion |
+  |---|---|---|
+  | `[checkpoint] integration_window_G1S_h` | `checkpointIntegrationWindowG1S` | h → s (× 3600) |
+  | `[checkpoint] integration_window_G2M_h` | `checkpointIntegrationWindowG2M` | h → s (× 3600) |
+  | `[mitotic_catastrophe] misrejoins_at_half_lethality` (or `q`) | `p_lethal_misrepair` | `q = 1 − 0.5^(1/M_half)` |
+  | `[mitotic_catastrophe] mode` | `mitoticCatastropheMode` | none |
+  | `[thresholds] necrosis_G2M`, … × `factor_necrosis`, … | `damageThresholdForNecrosisAtG2M`, … | base × factor |
+  | `[cell_cycle] doubling_time_h` and `fraction_*` | `mu_G1`, `mu_S`, `mu_G2`, `mu_M` | fraction × doubling time |
+  | `[death_times] mu_*_h` | `mu_necrosis`, `mu_apoptosis`, `mu_mitoticcat` | none (unit `'h'`) |
+
 - **Parallel execution.** Each (repeat, cell) pair runs in its own process, through
   `RunSingleCell` and `multiprocessing`. Each cell gets a deterministic seed:
   `base_seed + 1000003·rep + 10007·cell`.

@@ -199,6 +199,10 @@ seconds, default 0. With a window above 0 the checkpoint compares the time-weigh
 count over `[t − window, t]` instead of the instantaneous value (`_RecordDamageHistory`,
 `_IntegratedDSB`).
 
+These are the names of the core parameters, passed in the `cellparams` dict. The INI file of the
+I-125 case states them in hours, as `[checkpoint] integration_window_G1S_h` and
+`integration_window_G2M_h`, and `experiment_config.py` converts them.
+
 The reason: a verdict is applied at a single instant, and during irradiation the DSB count swings
 by about 6 between consecutive hours. Measured: 67 % of applied decisions would change if taken one
 step earlier or later. With a window of 0, results are identical to before (80 cells, 0
