@@ -730,6 +730,49 @@ cual. La configuración combinada y recalibrada vive en
 cinco escenarios con ella antes de afirmar nada sobre nanopartículas: el resultado nulo de §1 está
 medido con el emparejamiento codicioso.
 
+### σ: cierra el déficit, pero el estimador tiene la misma holgura (2026-12-27)
+
+`sigma` (INI `[repair] sigma_um`) es el alcance del kernel de emparejamiento y ahora está expuesto.
+Barrido con `standard`, 80 células × 3 repeticiones por punto, P2 y P3 apagados, `q` sin tocar:
+los dicéntricos pasan de 0,08 (σ = 0,195, el valor que MEDRAS deriva de la geometría) a 0,17
+(σ = 0,25, el nuestro), 0,30 (0,30), 0,46 (0,35), 0,64 (0,40), 1,25 (0,50) y 17,0 (2,0). **La banda
+publicada de 0,35-0,70 se cubre con σ entre 0,33 y 0,41 µm**, y a 0,35 la SF se queda en
+0,5417 ± 0,0328, a 0,5 σ del 0,56, sin reajustar `q`.
+
+Tres medidas acompañan a eso:
+
+- **La cinética no restringe σ**: el t50 del recuento de DSB es 25 h para los ocho valores, de 0,195
+  a 2,0. Solo se mueve el pico durante la irradiación, de 15,5 a 14,5 DSB entre 0,25 y 0,50.
+- **Las malas reuniones que σ añade son todas de largo alcance.** Instrumentando 40 células por σ y
+  registrando los dos cromosomas, los dos `BasePairID` y la separación espacial: de 0,25 a 0,35 el
+  total pasa de 315 a 390 eventos, y las 75 adicionales caen **todas** por encima de 1 Mbp o en otro
+  cromosoma (1-10 Mbp +13, >10 Mbp +19, intercromosómicas +41), con los tramos de vecino próximo
+  planos a una cuenta. La fracción intracromosómica de ≥ 3 Mbp sube del 10,8 % al 18,3 %, contra el
+  24,26 % que MEDRAS asume.
+- **La geometría de TOPAS sí modela territorios**: dentro de un cromosoma la separación espacial y
+  la genómica correlacionan, Spearman +0,47 a σ = 0,25 y +0,64 a 0,35.
+
+**El emparejamiento proporcional no explica la discrepancia con MEDRAS.** Repetido el barrido con
+`pairing_mode = proportional`, la f sale igual a cada σ (0,051 / 0,081 / 0,137 / 0,178 frente a
+0,042 / 0,084 / 0,135 / 0,184), y la banda se cruza en 0,30-0,34 en vez de 0,33-0,41: un
+desplazamiento pequeño, no el factor 1,8 necesario para llegar a 0,195. Con los tres valores de
+MEDRAS a la vez —proporcional, σ = 0,195 y `p_fail` = 0,0146— salen 0,27 dicéntricos, el 76 % del
+camino hasta el borde, pero fuera. La razón probable es que **σ no es una constante transferible
+entre códigos**: es una longitud que solo significa algo relativa a una geometría nuclear, y la de
+MEDRAS se ajustó dentro de su propia disposición de cromosomas.
+
+**Pero la conversión a dicéntricos lleva un factor 4 y la conclusión depende de cuál se use.**
+Dividimos por 2 (dos uniones recíprocas por intercambio) y otra vez por 2 (la mitad de los
+intercambios, asimétricos). Con `inter/4`, que es lo usado hasta aquí, hace falta σ ≈ 0,33; con
+`inter/2` basta la configuración íntegra de MEDRAS (0,39); contando cada unión intercromosómica como
+un intercambio, **la configuración actual sin tocar nada ya está en banda** (0,67). El factor 2 de
+las uniones recíprocas está comprobado, pero el 0,5 de asimetría viene de una proporción
+translocación/dicéntrico cercana a la unidad medida en exposiciones agudas de linfocitos de
+cariotipo normal, y esta línea es aneuploide. No se puede defender mejor que a un factor 2.
+
+De modo que **el déficit puede estar en el estimador y no en el modelo**, y fijar el estimador va
+antes que ajustar σ: ahora mismo el déficit y la incertidumbre del convertidor son del mismo tamaño.
+
 El déficit restante de P3 solo (0,31 frente a 0,35-0,70, factor 1,1-2,3) ya no tiene candidato en la lista de
 propuestas: ni el emparejamiento ni el fallo de unión aislada lo cubren. Las salidas posibles son
 el tamaño de σ, el estimador de dicéntricos (el factor 2 por intercambio y el 0,5 de asimetría), o

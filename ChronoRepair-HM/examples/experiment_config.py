@@ -172,7 +172,12 @@ class ExperimentConfig:
                                                          default='0.1348')
         # 'greedy' (default) or 'proportional': how a break end picks its partner. See the INI.
         self.pairingMode = self._choice('repair', 'pairing_mode', 'pairing', default='greedy')
+        # Range of the proximity kernel, exp(-d^2/(2*sigma^2)), in microns. 0.25 is what all three
+        # DSB models default to. MEDRAS derives its own as 0.04187 x the nuclear radius
+        # (medrasrepair.py:46), which for this 4.65 um nucleus would be 0.195 um.
+        self.sigmaDistance = self._positive('repair', 'sigma_um', default='0.25')
         self.dsbpars = {
+            'sigma': self.sigmaDistance,
             'pairingMode': self.pairingMode,
             'p_fail_isolated': self.pFailIsolated,
             'interChromRateOnFailure': self.interChromRateOnFailure,

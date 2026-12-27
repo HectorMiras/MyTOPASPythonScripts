@@ -361,6 +361,135 @@ redistributes towards near neighbours, which the nuclear geometry puts on the sa
 **P2 is therefore not a fix for the exchange deficit**; its value is that sigma means what it says
 and that MEDRAS's constants are then being used in the machine they were fitted in.
 
+## Sigma, and the genomic separation spectrum (2026-12-27)
+
+`sigma` (INI `[repair] sigma_um`) is the range of the pairing kernel, `exp(-d^2/(2*sigma^2))`, and
+is now exposed in the INI. All three DSB models default to 0.25 um; MEDRAS derives its own as
+0.04187 x the nuclear radius (`medrasrepair.py:46`), i.e. **0.195 um** for this 4.65 um nucleus.
+`InteractionRadius` is 1e8, so sigma is the only range parameter.
+
+Measured, `standard`, 80 cells x 3 repeats per point, P2 and P3 off, q left at 9.0:
+
+| sigma (um) | misrejoins/cell | interchromosomal | f | implied dicentrics | SF |
+|---|---|---|---|---|---|
+| 0.195 (MEDRAS) | 7.41 | 0.31 | 0.042 | 0.08 | 0.5917 +- 0.0482 |
+| **0.25 (default)** | 7.96 | 0.67 | 0.084 | 0.17 | 0.5542 +- 0.0059 |
+| 0.30 | 8.88 | 1.20 | 0.135 | 0.30 | 0.5708 +- 0.0412 |
+| 0.35 | 10.03 | 1.85 | 0.184 | 0.46 | 0.5417 +- 0.0328 |
+| 0.40 | 11.18 | 2.57 | 0.230 | 0.64 | 0.4667 +- 0.0598 |
+| 0.50 | 14.37 | 5.00 | 0.348 | 1.25 | 0.4042 +- 0.0312 |
+| 1.00 | 43.23 | 30.94 | 0.716 | 7.73 | 0.0167 |
+| 2.00 | 79.47 | 68.15 | 0.857 | 17.04 | 0.0125 |
+
+**The published band, 0.35-0.70 dicentrics, is spanned by sigma 0.33-0.41 um**, and at 0.35 the
+survival is still 0.5417 +- 0.0328, i.e. 0.5 sigma from the 0.56 it is calibrated against. So sigma
+reproduces both observables at once. Three things qualify that:
+
+- **The repair kinetics do not constrain sigma at all**: t50 of the DSB count is 25 h for every
+  value from 0.195 to 2.0, and t10 wanders between 72 and 90 h without order. Only the standing
+  peak moves, 15.5 to 14.5 DSB between 0.25 and 0.50.
+- **The leverage is extreme**: 0.25 to 0.50 multiplies the dicentrics by 7.4. Fitted against a band
+  a factor 2 wide, sigma is determined no better than about +- 0.04 um.
+- **MEDRAS's own scaling points the other way**, to 0.195 um and 0.08 dicentrics. One cannot both
+  import its pairing as calibrated and raise its range by 80 %.
+
+### What the extra misrejoins actually are
+
+Instrumented over 40 cells per sigma, recording both chromosomes, both `BasePairID` and the spatial
+separation at the moment of joining (chromosome sizes from the SDD header):
+
+| genomic separation | sigma 0.25 | sigma 0.35 | added |
+|---|---|---|---|
+| < 1 kbp | 138 | 137 | -1 |
+| 1-10 kbp | 44 | 45 | +1 |
+| 10-100 kbp | 14 | 15 | +1 |
+| 0.1-1 Mbp | 46 | 47 | +1 |
+| 1-10 Mbp | 15 | 28 | **+13** |
+| > 10 Mbp | 21 | 40 | **+19** |
+| interchromosomal | 37 | 78 | **+41** |
+| total | 315 | 390 | +75 |
+
+**Every one of the 75 extra misrejoins lands above 1 Mbp or on another chromosome**; the
+near-neighbour bins are flat to within one count. So raising sigma in this range does not
+manufacture more local deletions, it extends the long-range tail, which is exactly the population
+the model was short of. The fraction of intra-chromosomal events at or beyond MEDRAS's 3 Mbp
+`largeDelSize` goes from 10.8 % to 18.3 %, against the 24.26 % `largeDelRate` MEDRAS assumes.
+
+The spatial reach grows as expected: median separation at joining 67 -> 113 nm, maximum 768 ->
+1065 nm, against a relative rms displacement between two ends of 0.16 um at 24 h and 0.58 um over
+the whole run.
+
+**The TOPAS geometry does model chromosome territories**, at least partly: within one chromosome the
+spatial and genomic separations correlate, Spearman +0.47 at sigma 0.25 and +0.64 at 0.35, with
+median spatial separation 41 nm for sub-kbp pairs and 340-419 nm for those beyond 1 Mbp. So the
+long-range events are genuinely reaching across a territory rather than exploiting a random layout.
+
+### The same scan with proportional pairing, and the decisive run
+
+The obvious hypothesis was that the gap between MEDRAS's 0.195 um and the ~0.35 um needed here was
+an artefact of greedy pairing: the greedy rule always takes the most probable free partner, which at
+d ~ 0 is the correct one, so it would need a large sigma before a distant neighbour can ever win.
+**Refuted.** With `pairing_mode = proportional` (80 cells x 3 repeats, P3 off, q at 9.0):
+
+| sigma (um) | misrejoins/cell | interchromosomal | f | dicentrics | f, greedy | dicentrics, greedy |
+|---|---|---|---|---|---|---|
+| 0.195 | 8.50 | 0.44 | 0.051 | 0.11 | 0.042 | 0.08 |
+| 0.25 | 9.39 | 0.76 | 0.081 | 0.19 | 0.084 | 0.17 |
+| 0.30 | 10.56 | 1.44 | 0.137 | 0.36 | 0.135 | 0.30 |
+| 0.35 | 11.62 | 2.07 | 0.178 | 0.52 | 0.184 | 0.46 |
+
+**f is the same in both modes at every sigma.** Proportional pairing raises the number of misrejoins
+by 15-20 %, so the band is crossed at sigma 0.30-0.34 instead of 0.33-0.41, but that is a small
+shift, not the factor 1.8 needed to reach 0.195. `f(sigma)` is a property of sigma and of the
+nuclear geometry, nearly independent of the pairing rule, which is what P2 alone had already
+suggested at a single sigma.
+
+**The decisive run**: all three MEDRAS constants at once, proportional pairing + sigma 0.195 +
+`p_fail_isolated` 0.0146, gives **0.27 dicentrics** and SF 0.4542. It covers 76 % of the way from
+0.18 to the lower edge of the band but does not enter it.
+
+The likely reason, and it matters for any further borrowing: **sigma is not a transferable
+biophysical constant, it is entangled with the nuclear geometry model**. MEDRAS's 0.04187 x nuclear
+radius was fitted against aberration yields inside its own chromosome layout; the geometry here is
+TOPAS's cell-colony model, whose territories have their own scale. A rate per event, such as
+`p_fail_isolated`, transfers; a length that only means something relative to a geometry does not.
+
+### The conversion to dicentrics carries a factor 4, and the conclusion turns on it
+
+`interchromosomal misrejoins -> dicentrics` currently divides by 2 (two reciprocal junctions per
+exchange) and by another 2 (about half of interchromosomal exchanges being asymmetric, i.e.
+dicentric rather than translocation). Those two factors are as uncertain as sigma itself:
+
+| configuration | interchromosomal/cell | inter/4 | inter/2 | inter | in band 0.35-0.70 |
+|---|---|---|---|---|---|
+| greedy 0.25 (**current default**) | 0.67 | 0.17 | 0.33 | 0.67 | with inter |
+| proportional 0.195 (MEDRAS sigma) | 0.44 | 0.11 | 0.22 | 0.44 | with inter |
+| proportional 0.195 + P3 (all MEDRAS) | 0.79 | 0.27 | 0.39 | 0.79 | with inter/2 |
+| proportional 0.30 | 1.44 | 0.36 | 0.72 | 1.44 | with inter/4 |
+| greedy 0.35 | 1.85 | 0.46 | 0.93 | 1.85 | with inter/4 |
+
+With the estimator used throughout, sigma ~ 0.33 is needed; dropping the asymmetry factor, the full
+MEDRAS configuration suffices; counting every interchromosomal junction as one exchange, **the
+current default configuration is already in the band**.
+
+So **the exchange deficit may be in the estimator rather than in the model**. The factor 2 for the
+two reciprocal junctions is checked (`standard` does produce both), but the 0.5 comes from a
+translocation-to-dicentric ratio near unity measured in acute exposures of normal-karyotype
+lymphocytes, and this line is aneuploid with 46 chromosomes of very unequal size. That 0.5 cannot be
+defended here to better than a factor 2. **Fixing the estimator comes before fitting sigma**: as it
+stands the supposed deficit and the uncertainty of the converter are the same size, and fitting
+sigma against a band whose mapping has a factor 4 of slack moves the arbitrariness rather than
+removing it.
+
+### Correction to what was written here before
+
+"The misrejoins pair neighbouring DSB with a median genomic separation below 0.001 Mbp" is true of
+the **median** but hides a bimodal distribution: already at sigma = 0.25, half the intra-chromosomal
+events are sub-kbp and 7.6 % exceed 10 Mbp, up to 104 Mbp, with a mean of 3.4 Mbp. Likewise
+"91 % of what q acts on are small interstitial deletions" should read: ~88-91 % are
+intra-chromosomal, of which about half are sub-kbp and ~11 % exceed 3 Mbp. That came from
+instrumenting a single cell, which the median summarised fairly and the tail not at all.
+
 ## The error bar on a simulated SF
 
 **`sd(all_survival_fractions) / sqrt(Nrepeats)` is the wrong error bar for comparing scenarios,
