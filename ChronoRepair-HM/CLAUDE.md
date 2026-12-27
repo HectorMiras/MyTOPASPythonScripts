@@ -131,6 +131,14 @@ Two things follow, and both matter before reading any result:
 
 ## Model documentation
 
+`docs/plan_propuesta_c.md` (Spanish) is the implementation plan for proposal C, the checkpoint that
+actually holds the cell. Written after P4 reopened the question: the 2026-12-24 conclusion that C was
+inert still holds arithmetically, but it rested on residual damage being harmless, which the
+aberration criterion denies. Its central point is that **the naive C would still be inert**, because
+it holds at 15 DSB and meets 2.4: the hold predicate has to look at the same quantity the lethality
+criterion punishes. It also names a cheaper alternative to try first (score the karyotype at the end
+of M rather than at its gate) and the falsifiable test that decides C.
+
 `docs/plan_p4_aberraciones.md` (Spanish) is the implementation plan for P4, the aberration-based
 death criterion: what it buys (a typed lethality sink, hence a composition that a dose curve and a
 dose-rate series can test) and what it does not (it swaps `q` for `largeMisrepThreshold` plus the

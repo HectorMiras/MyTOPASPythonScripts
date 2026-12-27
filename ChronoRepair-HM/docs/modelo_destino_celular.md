@@ -368,6 +368,52 @@ prácticamente igual, porque la retención no se dispara. No hace falta decidir 
 experimento, y su coste —reescribir `EvolveOverCycle`, estado nuevo, histéresis obligatoria— no
 compra nada para esta campaña.
 
+#### Reapertura (2026-12-27): el modo de aberraciones vuelve a ponerla en el centro
+
+La reevaluación de arriba sigue siendo aritméticamente correcta: con el umbral de arresto en 15 y
+0-2 DSB en el instante decisivo, la rama de retención no se dispara. Pero descansaba en una premisa
+que el modo `aberrations` (P4, véase `CLAUDE.md`) retira: **que el daño residual en el instante
+decisivo es inocuo**. Bajo el criterio de aberraciones no lo es, porque una DSB abierta parte el
+cromosoma y el trozo sin centrómero se pierde.
+
+Medido sobre 800 células, `standard`, con el umbral de 3 Mbp de MEDRAS:
+
+| `include_residual_breaks` | SF | fragmentos excedentes/célula | extremos abiertos al decidir |
+|---|---|---|---|
+| `true` (regla fiel) | **0,1650 ± 0,0467** — 8,2 σ de 0,56 | 2,19 | 4,83 |
+| `false` | 0,5225 ± 0,0467 — 0,80 σ | 0,31 | 0 por construcción |
+
+**La incoherencia, en una línea.** El punto de control deja pasar a la célula mientras tenga menos
+de **15** DSB (`arrest_G2M`), y el criterio de aberraciones la mata con **1** abierta. Dos partes del
+mismo modelo afirmando cosas incompatibles sobre la misma magnitud, con un factor 15 entre ellas: la
+célula llega al G2/M con ~2,4 DSB abiertas, el control dice «adelante, estás muy por debajo de 15», y
+el criterio de letalidad la mata por exactamente esas 2,4.
+
+Conviene decir que **la incoherencia no está en las reglas por separado**, y esto matiza §5.1. El
+umbral publicado de 10-20 DSB describe *cuándo el punto de control deja de retener*, no qué es
+sobrevivible; las células que escapan con daño residual son precisamente las que forman aberraciones
+y mueren. Las dos reglas son correctas. Lo que falla es que **nuestras células llegan a la transición
+con roturas abiertas mucho más a menudo que las reales**, y por dos razones distintas:
+
+1. **La retención no existe** (esta propuesta). El `'Stalled'` actual manda a G0 sin actualizar
+   `nextTransitionScheduledAt`, así que la célula no espera a reparar: recorre un ciclo entero nuevo
+   (§3.2).
+2. **El veredicto se lee en la puerta de la mitosis, pero el fragmento acéntrico se pierde en la
+   anafase**, horas después, y en esas horas la DSB puede repararse. El modelo iguala los dos
+   instantes. Esto es independiente de C y sugiere una alternativa más barata: evaluar el cariotipo
+   al **final** de M en vez de en su puerta.
+
+**Y da un acoplamiento falsable**, que es lo que convierte a C de higiene en prueba: si la retención
+funciona, las células alcanzarán la mitosis con pocas roturas abiertas y
+`include_residual_breaks = true` **debería dejar de matar de más**. Es una predicción concreta,
+comprobable y con signo conocido, y es mejor argumento para implementar C que «es el defecto más
+profundo».
+
+Ojo con una cosa, porque invalida la forma ingenua de hacerlo: **C tal como está especificada arriba
+seguiría siendo inerte**, porque retiene cuando `DSB > 15` y se encuentra con 2,4. Para que C muerda,
+la condición de retención tiene que ser coherente con lo que el criterio de letalidad castiga, no con
+un umbral heredado de otra discusión. Véase `plan_propuesta_c.md`.
+
 ---
 
 ## 5. Valores de parámetros en la literatura
