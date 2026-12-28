@@ -44,6 +44,8 @@ _VALID = {
     'mitotic_catastrophe_mode': {'per_mitosis', 'per_misrejoin', 'aberrations'},
     'aberration_scoring_point': {'g2m_gate', 'mitosis_exit'},
     'pairing': {'greedy', 'proportional'},
+    'hold_predicate': {'arrest_threshold', 'lethality_consistent'},
+    'hold_terminal_verdict': {'Apoptosis', 'Necrosis', 'Senescence'},
 }
 
 
@@ -339,6 +341,18 @@ class ExperimentConfig:
         # before this parameter did.
         self.integrationWindowG1S = self._positive('checkpoint', 'integration_window_G1S_h',
                                                    allow_zero=True, default='0') * 3600
+        # --- Proposal C: the checkpoint holds the cell ---
+        self.checkpointHolds = self._get('checkpoint', 'holds', bool, 'false')
+        self.holdPredicate = self._choice('checkpoint', 'hold_predicate', 'hold_predicate',
+                                          default='arrest_threshold')
+        self.maxHoldG1S_h = self._get('checkpoint', 'max_hold_G1S_h', float, '24.0')
+        self.maxHoldG2M_h = self._get('checkpoint', 'max_hold_G2M_h', float, '24.0')
+        for _k in ('maxHoldG1S_h', 'maxHoldG2M_h'):
+            if getattr(self, _k) <= 0:
+                raise ConfigError(f"[checkpoint] {_k}: must be positive hours, got "
+                                  f"{getattr(self, _k)}")
+        self.holdTerminalVerdict = self._choice('checkpoint', 'hold_terminal_verdict',
+                                                'hold_terminal_verdict', default='Apoptosis')
         self.integrationWindowG2M = self._positive('checkpoint', 'integration_window_G2M_h',
                                                    allow_zero=True, default='0') * 3600
 
@@ -366,6 +380,11 @@ class ExperimentConfig:
             'centromerePosition': self.centromerePosition,
             'includeResidualBreaks': self.includeResidualBreaks,
             'aberrationScoringPoint': self.aberrationScoringPoint,
+            'checkpointHolds': self.checkpointHolds,
+            'holdPredicate': self.holdPredicate,
+            'maxHoldTimeG1S': self.maxHoldG1S_h * 3600.0,
+            'maxHoldTimeG2M': self.maxHoldG2M_h * 3600.0,
+            'holdTerminalVerdict': self.holdTerminalVerdict,
             'pLethalMulticentric': self.pLethalMulticentric,
             'pLethalRing': self.pLethalRing,
             'pLethalAcentric': self.pLethalAcentric,

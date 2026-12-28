@@ -38,6 +38,10 @@ class CellEvolution:
         self.Stage = self.model.initialStage
         self.nextTransitionScheduledAt = self.SampleTimeForNextTransition()
         self.Stalled = False
+        # Proposal C. Held is True while the cell is waiting at a stage boundary whose transition
+        # has already fallen due; HeldSince is when the wait began. -- HM
+        self.Held = False
+        self.HeldSince = None
         self.Apoptotic = False
         self.Necrotic = False
         self.MitoticCatastrophe = False
@@ -72,17 +76,32 @@ class CellEvolution:
         else:
             return np.inf
 
-    def EvolveOverCycle(self, currenttime, stalled):
+    def EvolveOverCycle(self, currenttime, stalled, hold=False):
         """Advance the cycle one step. The return value is what DoCellCycle reads as 'inCheckpoint':
         it is 1, and only then is a fate applied, when the cell is BOTH held (stalled, i.e. the
         checkpoint returned a death or arrest verdict) AND due to leave its current stage. So the
         fate of the cell is decided by the damage present at the single instant when the stage
         transition falls due; verdicts drawn at any other step are discarded. -- HM
+
+        `hold` is proposal C: with it the cell waits at the boundary instead of crossing it. The
+        transition is NOT rescheduled while it waits, so it stays due and the cell is re-examined
+        every step until the damage clears (release) or the tolerance runs out (DoCellCycle applies
+        the terminal verdict). Returns 0 while held, because nothing is settled yet. The default
+        False leaves this method exactly as it was. -- HM
         """
         self.Stalled = stalled
         if currenttime < self.nextTransitionScheduledAt:
             return 0
-        elif self.Stalled:
+        if hold:
+            if not self.Held:
+                self.Held = True
+                self.HeldSince = currenttime
+            return 0
+        if self.Held:
+            # Released: the damage cleared. Fall through and let the cell cross the boundary.
+            self.Held = False
+            self.HeldSince = None
+        if self.Stalled:
             self.Stage = 0
             return 1
         else:

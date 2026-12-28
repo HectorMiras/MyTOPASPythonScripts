@@ -1,6 +1,7 @@
 # Plan de implementación de la propuesta C: que el punto de control retenga
 
-Fecha: 2026-12-27. Estado: **plan, no implementado**.
+Fecha: 2026-12-27. Estado: **IMPLEMENTADA y medida el 2026-12-28**; véase §6, que es la
+parte que hay que leer antes que el resto: el mecanismo funciona y aun así no cierra el hueco.
 
 Complementa `modelo_destino_celular.md` §4 (propuesta C) y su reapertura del 2026-12-27. Léase esa
 reapertura antes que esto: contiene la medida que motiva el plan y la razón por la que la versión
@@ -223,3 +224,40 @@ mueve son dos corridas de diagnóstico, re-ejecutadas: SF 0,1862 ± 0,0498 con r
 Con la salvaguarda que el nuevo defecto necesita: `nAberrationScorings` cuenta los veredictos leídos
 y el resumen avisa si más del 5 % de las células no se evaluaron nunca, porque ésas sobreviven por
 defecto. En esta rejilla son 0 de 800.
+
+---
+
+## 6. Resultado (2026-12-28): C funciona y no cierra el hueco
+
+Implementada como se describe arriba, con `checkpointHolds = false` por defecto y regresión bit a bit.
+Medido, 80 células × 3, modo `aberrations` con roturas residuales; referencia sin C: SF 0,1862.
+
+| | `arrest_threshold` | `lc` 24 h | `lc` 72 h | `lc` 240 h |
+|---|---|---|---|---|
+| SF (vivas al final) | 0,1792 | 0,1292 | 0,2083 | 0,4667 ± 0,0680 |
+| **SF clonogénica** | 0,1792 | 0,1292 | 0,2083 | **0,3083 ± 0,0412** |
+| retenidas | 12/240 | 208/240 | 208/240 | 208/240 |
+| retención media | 0,1 h | 22,3 h | 57,5 h | **140,7 h** |
+| liberadas / agotan tolerancia | 12/0 | 22/186 | 54/154 | 91/79 |
+| extremos abiertos al veredicto | 4,86 | 0,19 | 0,24 | 0,21 |
+
+- **§1 queda confirmado**: `arrest_threshold` retiene 12 células de 240 durante 0,1 h y deja la SF
+  igual. La C ingenua es inerte, y de haberla implementado sin el segundo predicado habría dado un
+  falso negativo.
+- **El mecanismo hace lo que prometía**: extremos abiertos 4,86 → 0,2 y aberraciones totales
+  2,25 → 0,48. Las células llegan a la mitosis con los cromosomas limpios.
+- **Y la letalidad sólo se muda**: dejan de morir de catástrofe mitótica y mueren de apoptosis por
+  arresto prolongado. La SF sube únicamente al alargar la tolerancia, o sea al dejar de matarlas por
+  esperar, y la respuesta pasa a estar gobernada por `max_hold_G2M_h`, que según §5.4 **no tiene
+  ningún valor en la literatura**.
+- **Y la incompatibilidad del §0, ahora con número**: entregar cromosomas limpios exige retener 140 h
+  de media, contra arrestos G2 publicados de horas a decenas de horas y un punto de control que según
+  §5.1 libera con 10-20 DSB presentes. El criterio mata con 1 rotura abierta y el punto de control
+  libera con 15: **uno de los dos tiene que ceder, y no puede ser C.**
+
+**Conclusión: el exceso de letalidad no se arregla desde el punto de control.** Quedan dos sospechosos
+y ninguno es éste: que las roturas residuales no sean tan letales en la mitosis como asume el criterio
+(lo que `p_lethal_acentric` parametriza), o que **la cinética de reparación sea demasiado lenta** —
+t10 = 78 h es lo que obliga a las 140 h. El segundo nunca se ha comprobado aquí y es la mejor pista,
+porque es falsable contra datos publicados de γH2AX y PFGE para esta línea en vez de ser otro
+parámetro libre.

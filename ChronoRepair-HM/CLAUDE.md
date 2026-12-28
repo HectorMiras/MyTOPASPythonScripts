@@ -684,6 +684,74 @@ simply has no effect) when
   a `misrepaired` matrix. In the other two every misrejoin already pairs ends from different DSB, so
   there is no declared failure to reassign; `p_fail_isolated` is the mechanism there.
 
+## Proposal C: the checkpoint that holds (2026-12-28)
+
+`cellparams['checkpointHolds']` (INI `[checkpoint] holds`), **default false**, with `holdPredicate`
+(`'arrest_threshold'` default or `'lethality_consistent'`), `maxHoldTimeG1S` / `maxHoldTimeG2M`
+(INI in hours, 24 default) and `holdTerminalVerdict` (`Apoptosis` default, `Necrosis`, `Senescence`).
+`EvolveOverCycle(..., hold=True)` marks the cell `Held` and **does not reschedule the transition**,
+so it stays due and the cell is re-examined every step until the damage clears or the tolerance runs
+out. Regression passes bit-identical with `holds = false` in both models.
+
+The hysteresis costs nothing extra: the predicate tests the DSB count **integrated over the
+checkpoint's own window** rather than the instantaneous one, so a cell is released only once the
+window has been clear. `lethality_consistent` applies at **G2/M only**, because the criterion it is
+consistent with is read at mitosis; letting it hold at G1/S too was measured to kill cells through
+the G1/S tolerance, which smuggles arrest into a line deliberately configured p53-defective.
+
+Measured, 80 cells x 3, `aberrations` with residual breaks (reference without C: SF 0.1862):
+
+| | `arrest_threshold` | `lc` 24 h | `lc` 72 h | `lc` 240 h |
+|---|---|---|---|---|
+| SF (alive at end) | 0.1792 | 0.1292 | 0.2083 | 0.4667 +- 0.0680 |
+| **SF clonogenic** | 0.1792 | 0.1292 | 0.2083 | **0.3083 +- 0.0412** |
+| cells ever held | 12/240 | 208/240 | 208/240 | 208/240 |
+| mean hold | 0.1 h | 22.3 h | 57.5 h | **140.7 h** |
+| released / tolerance ran out | 12/0 | 22/186 | 54/154 | 91/79 |
+| open ends at the verdict | 4.86 | 0.19 | 0.24 | 0.21 |
+| excess fragments | 2.22 | 0.10 | 0.12 | 0.12 |
+
+**C does not close the gap, and the four runs say why.**
+
+1. **`arrest_threshold` is inert, exactly as predicted**: 12 of 240 held for 0.1 h, SF unchanged.
+   Had C been implemented naively, without the second predicate, it would have produced a false
+   negative.
+2. **The mechanism works**: the hold empties the residual damage, open ends 4.86 -> 0.2 and total
+   aberrations 2.25 -> 0.48. Cells do reach mitosis with clean chromosomes, which was the hypothesis.
+3. **The lethality merely moves.** Cells stop dying of mitotic catastrophe and start dying of
+   apoptosis from prolonged arrest, and survival rises only as the tolerance is lengthened -- i.e.
+   only by no longer killing them for waiting. The answer is then governed by `maxHoldTime`, which
+   has **no literature value at all** (section 5.4 of the fate doc), which is the worst place for it
+   to live.
+4. **The incompatibility, quantified.** Delivering clean chromosomes needs a hold of 140 h on
+   average. Published G2 arrests last hours to tens of hours, and section 5.1 has this checkpoint
+   releasing with 10-20 DSB still present. Being consistent with the aberration criterion therefore
+   demands a non-physiological arrest. The criterion kills with 1 open break; the checkpoint
+   literature releases at 15. **One of the two has to give, and C cannot be the one.**
+
+So the excess lethality is not fixable from the checkpoint. Two suspects remain: that residual
+breaks are **not** as lethal at mitosis as the criterion assumes (which is what `pLethalAcentric`
+parameterises, and what its fitted 0.10 was saying), or that the **repair kinetics are too slow** --
+t10 = 78 h is what forces the 140 h hold. The second has never been checked here and is the better
+lead, because it is falsifiable against published gammaH2AX and PFGE data for this line rather than
+being another free parameter.
+
+### Two defects of my own, recorded because the instrumentation is what caught them
+
+- The five parameters of C were first added to **`DSBRepairModel` instead of `CellModel`** (anchored
+  on the wrong comment), so `cell.model.checkpointHolds` did not exist and `getattr(..., False)`
+  silently disabled the whole mechanism. Four 240-cell runs measured a configuration without C. What
+  caught it was the driver's warning that the hold never fired -- which would otherwise have
+  **confirmed the expected conclusion for the wrong reason**, the worst kind of bug.
+- Moving the block in at 8 spaces instead of 12 left it ending in `if ...: raise ValueError(...)`,
+  which swallowed **every subsequent cell parameter into that branch**: they were assigned only when
+  the verdict was invalid. Surfaced as a missing `oxygen_concentration`.
+- The never-scored safeguard was computed over a list that **filters out cells with no karyotype**,
+  i.e. exactly the cells it exists to count, so it printed "0 of 52" where 119 of 240 had never been
+  scored. Fixed to run over every cell and to report how many of them **end alive**, which is the
+  number that matters: in `lc 240 h` that is 38 cells alive only because the criterion was never
+  applied, and it is the whole difference between SF 0.4667 and the clonogenic 0.3083.
+
 ## Sigma, and the genomic separation spectrum (2026-12-27)
 
 `sigma` (INI `[repair] sigma_um`) is the range of the pairing kernel, `exp(-d^2/(2*sigma^2))`, and

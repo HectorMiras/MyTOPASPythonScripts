@@ -221,6 +221,11 @@ class RunManager:
         self.nCompletedMitoses = 0
         self.nLethalAberrations = 0
         self._aberrationsJudged = {'multicentrics': 0, 'rings': 0, 'excessFragments': 0}
+        self.totalHeldTime = 0.0
+        self.nHoldEpisodes = 0
+        self.nHoldReleases = 0
+        self.diedOfHold = False
+        self._wasHeld = False
         # How many times the karyotype was actually scored. With scoring at the exit from M a cell
         # that never reaches M is never scored, and so survives by default: this makes that visible
         # instead of letting it inflate the survival silently. -- HM
@@ -382,6 +387,11 @@ class RunManager:
             self.nAberrationScorings = 0
             self.nLethalAberrations = 0
             self._aberrationsJudged = {'multicentrics': 0, 'rings': 0, 'excessFragments': 0}
+            self.totalHeldTime = 0.0
+            self.nHoldEpisodes = 0
+            self.nHoldReleases = 0
+            self.diedOfHold = False
+            self._wasHeld = False
             self.currentrun += 1
             self.messages.append('Cell ' + str(self.currentrun) + ' of ' + str(self.TotalRuns) + '...')
             if verbose > 0:
@@ -578,6 +588,80 @@ class RunManager:
         self._RelocateFailedEnd(betrackB, interChrom)
         self._RegisterMisrepair(betrackA, betrackB, classifyByChromosome=False)
         return True
+
+    def _ShouldHold(self, fate):
+        """Proposal C: whether the cell must wait at this boundary instead of crossing it. -- HM
+
+        An outright death verdict is applied as before and is never held: holding exists to give
+        repair a chance, and necrosis or apoptosis at the threshold is not waiting for anything.
+        """
+        model = self.cell.model
+        if not getattr(model, 'checkpointHolds', False):
+            return False
+        if self.cell.Stage not in (1, 3):
+            return False
+        if fate == 'Apoptosis' or fate == 'Necrosis':
+            return False
+        if fate == 'Stalled':
+            # The arrest verdict already says 'this cell should not proceed'. Honouring it is the
+            # whole of 'arrest_threshold', and it introduces no new threshold.
+            return True
+        if getattr(model, 'holdPredicate', 'arrest_threshold') == 'lethality_consistent':
+            # Only at G2/M, and this follows from what the predicate means rather than being a
+            # patch: the criterion it is consistent with, the karyotype, is read at mitosis, so G2/M
+            # is the gate that must not be crossed with open breaks. Letting it hold at G1/S as well
+            # would override the p53-defective configuration of this line, where the G1/S checkpoint
+            # is deliberately put out of reach (see docs/modelo_destino_celular.md section 3.4) --
+            # measured before this restriction: cells held at G1/S and died of the G1/S tolerance,
+            # which is arrest by the back door in a line chosen for not having it. At G1/S the hold
+            # stays governed by the arrest threshold, which in that configuration never fires. -- HM
+            if self.cell.Stage != 3:
+                return False
+            return self._OpenDamageWouldBePunished()
+        return False
+
+    def _OpenDamageWouldBePunished(self):
+        """Whether the lethality criterion in force punishes damage that waiting could still clear.
+
+        Only the aberration criterion does, and only when it counts residual breaks: there one open
+        break end costs a chromosome arm. The misrejoin-count modes punish junctions already formed,
+        which waiting does not undo, so this returns False and the predicate degenerates to the
+        arrest threshold.
+
+        The test uses the integrated count over the checkpoint's own window rather than the
+        instantaneous one, which IS the hysteresis the hold needs: the DSB count oscillates step to
+        step while dose is still being delivered, and without it the cell would enter and leave the
+        hold on alternate steps. Reuses _IntegratedDSB rather than adding a release threshold. -- HM
+        """
+        model = self.cell.model
+        if getattr(model, 'mitoticCatastropheMode', '') != 'aberrations':
+            return False
+        if not getattr(model, 'includeResidualBreaks', True):
+            return False
+        window = getattr(model, 'checkpointIntegrationWindowG2M' if self.cell.Stage == 3
+                         else 'checkpointIntegrationWindowG1S', 0.0)
+        return self._IntegratedDSB(window, self.numDSB) > 0
+
+    def _ApplyHoldTerminalVerdict(self):
+        """The tolerance ran out: the held cell commits. -- HM"""
+        verdict = getattr(self.cell.model, 'holdTerminalVerdict', 'Apoptosis')
+        self.cell.Held = False
+        self.cell.HeldSince = None
+        self.diedOfHold = True
+        if verdict == 'Senescence':
+            # Leaves the cell ALIVE. It shows up in the clonogenic fraction through the division
+            # count, not in the survival.
+            self.celloutput.Senescence = True
+            self.celloutput.TimeOfSenescence = self.clock.CurrentTime
+            return
+        self.cell.Surviving = False
+        if verdict == 'Necrosis':
+            self.cell.Necrosis = True
+            self.cell.TimeOfDeath = self.clock.CurrentTime + self.cell.SampleTimeToNecrosis()
+        else:
+            self.cell.Apoptosis = True
+            self.cell.TimeOfDeath = self.clock.CurrentTime + self.cell.SampleTimeToApoptosis()
+        self.celloutput.CauseOfDeath = verdict
 
     def _ScoreKaryotype(self):
         """How many aberrations this cell carries that cost it its reproductive capacity. -- HM
@@ -821,12 +905,25 @@ class RunManager:
         if self.cell.Surviving:
             stage = self.cell.Stage
             fate = self.EvaluateCheckpoint()
+            hold = self._ShouldHold(fate)
             if fate == 'Stalled':
-                inCheckpoint = self.cell.EvolveOverCycle(self.clock.CurrentTime, True)
+                inCheckpoint = self.cell.EvolveOverCycle(self.clock.CurrentTime, True, hold=hold)
             elif fate == 'Apoptosis' or fate == 'Necrosis' or fate == 'MitoticCatastrophe':
-                inCheckpoint = self.cell.EvolveOverCycle(self.clock.CurrentTime, True)
+                inCheckpoint = self.cell.EvolveOverCycle(self.clock.CurrentTime, True, hold=hold)
             else:
-                inCheckpoint = self.cell.EvolveOverCycle(self.clock.CurrentTime, False)
+                inCheckpoint = self.cell.EvolveOverCycle(self.clock.CurrentTime, False, hold=hold)
+            # Proposal C bookkeeping, and the tolerance. -- HM
+            if self.cell.Held:
+                if not self._wasHeld:
+                    self.nHoldEpisodes += 1
+                self.totalHeldTime += self.clock.ElapsedTimeStep
+                maxHold = (self.cell.model.maxHoldTimeG2M if self.cell.Stage == 3
+                           else self.cell.model.maxHoldTimeG1S)
+                if self.clock.CurrentTime - self.cell.HeldSince >= maxHold:
+                    self._ApplyHoldTerminalVerdict()
+            elif self._wasHeld:
+                self.nHoldReleases += 1
+            self._wasHeld = self.cell.Held
             # if in checkpoint, fate can be definite
             if inCheckpoint:
                 if fate == 'Apoptosis':

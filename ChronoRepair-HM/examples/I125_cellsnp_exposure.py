@@ -622,6 +622,26 @@ if _mis_tot.sum() > 0:
                  f"fitted inside its kinetics and its proportional pairing, not ours.")
     else:
         R.append(f"  implied dicentrics per cell: {_dic:.2f} (= interchromosomal / 2 x 0.5)")
+    # --- Proposal C: did the checkpoint hold anything? ----------------------------------------
+    if getattr(cfg, 'checkpointHolds', False):
+        _hep = np.array([int(r.get('hold_episodes', 0)) for r in results])
+        _ht = np.array([float(r.get('held_time', 0.0)) for r in results]) / 3600.0
+        _hr = np.array([int(r.get('hold_releases', 0)) for r in results])
+        _hd = np.array([bool(r.get('died_of_hold', False)) for r in results])
+        R.append("")
+        R.append("Checkpoint hold (proposal C):")
+        R.append(f"  hold_predicate = {cfg.holdPredicate}, max_hold = {cfg.maxHoldG1S_h:g} h (G1/S) "
+                 f"/ {cfg.maxHoldG2M_h:g} h (G2/M), terminal verdict {cfg.holdTerminalVerdict}")
+        R.append(f"  cells ever held: {int(np.sum(_hep > 0))} of {len(_hep)}; "
+                 f"episodes per cell {_hep.mean():.2f}; held for {_ht.mean():.1f} h on average, "
+                 f"max {_ht.max():.1f} h")
+        R.append(f"  releases (damage cleared) {_hr.sum()}, tolerance ran out in "
+                 f"{int(np.sum(_hd))} cells")
+        if np.sum(_hep > 0) == 0:
+            R.append("  WARNING. The hold NEVER fired, so this run is identical to one with")
+            R.append("  holds = false and says nothing about proposal C. With hold_predicate =")
+            R.append("  arrest_threshold that is the expected outcome here: the branch asks for")
+            R.append("  15 DSB and the decisive instant carries 0-2. Use lethality_consistent.")
     # --- Karyotype classification, when the run used it --------------------------------------
     _abs = [r.get('aberrations') for r in results if r.get('aberrations') is not None]
     if _abs:
@@ -645,12 +665,18 @@ if _mis_tot.sum() > 0:
                     "  (drawn ONCE per aberration over the cell's life, not once per mitosis)"))
         # A cell never scored survives by default, which would inflate the survival silently. With
         # scoring at the exit from M that happens to any cell that does not reach M inside the grid.
-        _nsc = [int(r.get('aberration_scorings', 0)) for r in results
-                if r.get('aberrations') is not None]
+        # Over EVERY cell, not only those with a karyotype attached: a cell never scored has
+        # aberrations = None, so filtering on that first would discard exactly the cells this
+        # check exists to count. That bug made the line read '0 of 52' where 119 of 240 cells had
+        # never been scored. -- HM
+        _nsc = [int(r.get('aberration_scorings', 0)) for r in results]
         _never = sum(1 for n in _nsc if n == 0)
-        R.append(f"  karyotype verdicts read: {np.mean(_nsc):.2f} per cell; "
-                 f"NEVER SCORED, hence alive by default: {_never} of {len(_nsc)}")
-        if _never > 0.05 * max(1, len(_nsc)):
+        _neverAlive = sum(1 for r in results
+                          if int(r.get('aberration_scorings', 0)) == 0 and r.get('surviving'))
+        R.append(f"  karyotype verdicts read: {np.mean(_nsc):.2f} per cell; never scored: "
+                 f"{_never} of {len(_nsc)}, of which {_neverAlive} END ALIVE, i.e. alive only "
+                 f"because the criterion was never applied to them")
+        if _neverAlive > 0.05 * max(1, len(_nsc)):
             R.append("  WARNING. More than 5% of the cells were never scored, so this survival is")
             R.append("  partly cells that escaped the criterion rather than cells that repaired.")
             R.append("  With scoring at the exit from M, lengthen [time] schedule_h or compare")

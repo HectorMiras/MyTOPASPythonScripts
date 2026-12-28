@@ -176,14 +176,63 @@ class CellModel:
                 self.includeResidualBreaks = True
             else:
                 self.includeResidualBreaks = bool(pars['includeResidualBreaks'])
-            if pars is None or 'centromerePosition' not in pars:
-                self.centromerePosition = 0.5
-            else:
-                self.centromerePosition = float(pars['centromerePosition'])
-            if not 0.0 < self.centromerePosition < 1.0:
-                raise ValueError('centromerePosition must lie strictly between 0 and 1, got '
-                                 f'{self.centromerePosition}')
-            # How far back each checkpoint integrates the DSB count, in SECONDS. -- HM
+            # --- Proposal C: the checkpoint actually holds the cell --- HM
+            # Without this the checkpoint does not hold at all. An arrest verdict ('Stalled') sends the
+            # cell to G0 WITHOUT updating nextTransitionScheduledAt, so it returns to G1 on the very
+            # next step and traverses a whole fresh cycle: the arrest lasts one time step and costs one
+            # cycle. The cell therefore crosses the gate carrying whatever damage it has, and its fate
+            # is read at a single sampled instant.
+            # checkpointHolds = False reproduces every earlier run bit for bit.
+            if pars is None or 'checkpointHolds' not in pars: self.checkpointHolds = False
+            else: self.checkpointHolds = bool(pars['checkpointHolds'])
+            # What the hold looks at. This is the part that decides whether C does anything at all:
+            #   'arrest_threshold' reuses the existing arrest verdict, i.e. holds while
+            #                 DSB > damageThresholdForArrestAtG1S / ...AtG2M. Introduces no new
+            #                 threshold, and is the coherent choice for the misrejoin-count modes of
+            #                 lethality, where waiting undoes nothing: the misrejoins are already made.
+            #   'lethality_consistent' holds while the cell still carries the damage that the lethality
+            #                 criterion in force would punish. In 'aberrations' mode with
+            #                 includeResidualBreaks that means any unrejoined break end, since one open
+            #                 break costs a chromosome arm. In the other modes it degenerates to
+            #                 'arrest_threshold'.
+            # The second exists because the naive C is INERT: it holds at 15 DSB (arrest_G2M) and meets
+            # 2.4, while the aberration criterion kills with 1. Two independent thresholds on the same
+            # count, one at 15 and one at 1, is the defect rather than the fix, so the hold predicate has
+            # to look at the same quantity the lethality criterion punishes.
+            if pars is None or 'holdPredicate' not in pars: self.holdPredicate = 'arrest_threshold'
+            else: self.holdPredicate = str(pars['holdPredicate'])
+            if self.holdPredicate not in ('arrest_threshold', 'lethality_consistent'):
+                raise ValueError("holdPredicate must be 'arrest_threshold' or 'lethality_consistent', "
+                                 f"got {self.holdPredicate!r}")
+            # How long a cell may stay held before it commits to the terminal verdict, in seconds.
+            # NOT CONSTRAINED BY THE LITERATURE: docs/modelo_destino_celular.md section 5.4 records that
+            # no value was found for the time after which a held cell commits to dying. Section 5.3 does
+            # give G2 arrest durations, hours to tens of hours, which bound the order of magnitude only.
+            # Declare it as a free parameter wherever a result depends on it.
+            if pars is None or 'maxHoldTimeG1S' not in pars: self.maxHoldTimeG1S = 24 * 3600.0
+            else: self.maxHoldTimeG1S = float(pars['maxHoldTimeG1S'])
+            if pars is None or 'maxHoldTimeG2M' not in pars: self.maxHoldTimeG2M = 24 * 3600.0
+            else: self.maxHoldTimeG2M = float(pars['maxHoldTimeG2M'])
+            for _k in ('maxHoldTimeG1S', 'maxHoldTimeG2M'):
+                if getattr(self, _k) <= 0:
+                    raise ValueError(f"{_k} must be positive (seconds), got {getattr(self, _k)}")
+            # What happens when the tolerance runs out. 'Senescence' leaves the cell ALIVE, so it shows
+            # up in the clonogenic fraction only through min_completed_mitoses, not in the survival.
+            if pars is None or 'holdTerminalVerdict' not in pars:
+                self.holdTerminalVerdict = 'Apoptosis'
+            else: self.holdTerminalVerdict = str(pars['holdTerminalVerdict'])
+            if self.holdTerminalVerdict not in ('Apoptosis', 'Necrosis', 'Senescence'):
+                raise ValueError("holdTerminalVerdict must be 'Apoptosis', 'Necrosis' or 'Senescence', "
+                                 f"got {self.holdTerminalVerdict!r}")
+
+                if pars is None or 'centromerePosition' not in pars:
+                    self.centromerePosition = 0.5
+                else:
+                    self.centromerePosition = float(pars['centromerePosition'])
+                if not 0.0 < self.centromerePosition < 1.0:
+                    raise ValueError('centromerePosition must lie strictly between 0 and 1, got '
+                                     f'{self.centromerePosition}')
+                # How far back each checkpoint integrates the DSB count, in SECONDS. -- HM
             #
             # With a window of 0 the checkpoint compares the instantaneous count at the single
             # instant its stage transition falls due, which is the behaviour of every run before

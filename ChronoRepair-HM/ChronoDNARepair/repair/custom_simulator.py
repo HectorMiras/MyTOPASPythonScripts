@@ -333,6 +333,11 @@ class CustomSimulator(BaseSimulator):
             # Karyotype classification. None unless mitoticCatastropheMode is 'aberrations': the
             # reconstruction is only run when a verdict needs it. -- HM
             'aberration_scorings': self.runManager.nAberrationScorings,
+            # Proposal C: how long the checkpoint actually held this cell, and how it ended.
+            'held_time': self.runManager.totalHeldTime,
+            'hold_episodes': self.runManager.nHoldEpisodes,
+            'hold_releases': self.runManager.nHoldReleases,
+            'died_of_hold': self.runManager.diedOfHold,
             'aberrations': (self.runManager.aberrationCounts.AsDict()
                             if getattr(self.runManager, 'aberrationCounts', None) is not None
                             else None),
