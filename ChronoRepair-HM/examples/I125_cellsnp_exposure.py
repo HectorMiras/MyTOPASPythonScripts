@@ -49,18 +49,29 @@ from my_chronorepair_plots import plot_timeofdeath_histogram, plot_DSBremaining
 # ---------------------------------------------------------------------------------------------
 from experiment_config import ExperimentConfig, ConfigError
 
+# Production configurations live beside this script; the diagnostic ones that scan a parameter or
+# isolate a mechanism live in examples/scans/, so that the three that a result may rest on are not
+# buried among thirty that no result rests on. A bare name is looked for in both. -- HM
+_scanDir = os.path.join(script_dir, 'scans')
 if len(sys.argv) != 2:
     _examples = sorted(f for f in os.listdir(script_dir) if f.endswith('.ini'))
+    _scans = sorted(f for f in os.listdir(_scanDir) if f.endswith('.ini')) \
+        if os.path.isdir(_scanDir) else []
     sys.exit(f"Usage: {os.path.basename(sys.argv[0])} <configuration.ini>\n"
-             f"Configuration files in {script_dir}: "
-             f"{', '.join(_examples) if _examples else '(none)'}")
+             f"Production configurations in {script_dir}:\n"
+             f"  {', '.join(_examples) if _examples else '(none)'}\n"
+             f"Diagnostic configurations in {_scanDir} ({len(_scans)}), which scan a parameter or\n"
+             f"isolate a mechanism and are NOT what any published result rests on:\n"
+             f"  {', '.join(_scans) if _scans else '(none)'}")
 
 # A bare file name is looked for next to this script, so the command above works from anywhere.
 _configPath = sys.argv[1]
 if not os.path.isfile(_configPath) and not os.path.isabs(_configPath):
-    _beside = os.path.join(script_dir, _configPath)
-    if os.path.isfile(_beside):
-        _configPath = _beside
+    for _dir in (script_dir, _scanDir):
+        _beside = os.path.join(_dir, _configPath)
+        if os.path.isfile(_beside):
+            _configPath = _beside
+            break
 
 try:
     cfg = ExperimentConfig(_configPath)

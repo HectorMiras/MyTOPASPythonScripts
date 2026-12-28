@@ -684,6 +684,56 @@ simply has no effect) when
   a `misrepaired` matrix. In the other two every misrejoin already pairs ends from different DSB, so
   there is no declared failure to reassign; `p_fail_isolated` is the mechanism there.
 
+## The repair kinetics are NOT too slow (2026-12-28)
+
+The candidate left standing after proposal C failed, and it is **refuted**. Measured by delivering the
+same 3.55 Gy in 3 minutes instead of 24 hours (`examples/scans/acute.ini`, 20 cells x 2, `standard`):
+
+| t (h) | 1 | 2 | 3 | 4 | 6 | 8 | 12 | 24 | 48 | 96 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| DSB | 131.9 | 62.7 | 34.5 | 21.0 | 11.2 | 7.8 | 6.0 | 4.5 | 2.7 | 1.4 |
+| fraction | 1.000 | 0.475 | 0.261 | 0.159 | 0.085 | 0.059 | 0.045 | **0.034** | 0.020 | 0.011 |
+
+**t50 = 1.95 h, t25 = 3.11 h, t10 = 5.33 h**, and 3.4% residual at 24 h. Against the literature that
+is **fast, not slow**: published residual foci at 24 h after a comparable dose run to 10-20% of the
+initial count, and this line is reported to persist *more* than normal breast epithelium, not less.
+The quoted fractions are relative to the 1 h point, and with a fast component of t50 = 0.96 h that
+point is already past half of the fast repair, so the true residual relative to the initial yield is
+smaller still.
+
+The two rates are a fast component at t50 = 0.96 h and a slow one at **19.25 h**, selected by
+`Complexity <= 4` on both ends. The 19.25 h is within a factor 1.4 of the 13.9 h that a
+bi-exponential fit to foci data gives for the slow component, and the residual at 24 h implies a
+complex fraction near 8%, at the low edge of the 10-25% heterochromatic share reported for the slow,
+ATM-dependent phase. Nothing here is out of range.
+
+**And the protracted figure is consistent with it, which closes the loop.** The t50 of 25 h quoted
+elsewhere in this file is a property of the 24 h *delivery*, not of repair. At the decisive instant,
+a median 60 h and so ~36 h after the last damage arrives, the acute curve predicts ~2.5% of the 132
+DSB induced, i.e. 3.3 breaks; the protracted runs carry 4.83 open ends, i.e. 2.4 DSB. The residual
+damage that the aberration criterion punishes is therefore **real and correctly modelled**, not an
+artefact of slow kinetics.
+
+### Where that leaves the discrepancy, and it revises what this file said
+
+With the kinetics validated and the checkpoint exonerated, what is left is the step from residual
+damage to lethality. The model carries ~2.4 open DSB into mitosis, which is what the literature would
+also expect, and the criterion then kills essentially every cell that carries one. That is the part
+with no external support.
+
+So **the earlier claim that `pLethalAcentric = 0.10` is "compensating for the absence of proposal C"
+is now doubtful**: C has been implemented, it does not close the gap, and the residual damage it
+would have removed turns out to be what the kinetics genuinely predict. A ~10% probability that an
+unrejoined break at mitosis ends the lineage is not obviously wrong -- a break open at the verdict
+may still rejoin before anaphase, and a daughter may tolerate the loss. It remains one parameter
+fitted to one datum, so it is not evidence; but it is no longer identifiable as a patch for
+something else.
+
+One unrelated oddity found while checking this, and NOT fixed: `SSBRepairModel` carries
+`rC = 2.247e-16 rep/s` for complex SSB, a half-time of 10^8 years, so complex single-strand breaks
+are never repaired. It does not touch the DSB kinetics or the aberration criterion, which is why it
+was not chased, but it is almost certainly a fit that collapsed rather than a value.
+
 ## Proposal C: the checkpoint that holds (2026-12-28)
 
 `cellparams['checkpointHolds']` (INI `[checkpoint] holds`), **default false**, with `holdPredicate`
