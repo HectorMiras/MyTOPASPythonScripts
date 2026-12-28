@@ -26,6 +26,19 @@ instante del veredicto, exactamente las que el punto de control deja pasar.
 el criterio de colonia (la rejilla de 312 h da ~8,5 células frente a las 50 del ensayo), ni la
 ausencia de muerte en interfase con G1/S apagado.
 
+### 0.1 Un segundo indicio de que el exceso es de C (2026-12-28)
+
+La letalidad por clase (`p_lethal_multicentric` / `_ring` / `_acentric`, véase `CLAUDE.md`) permite
+ajustar la SF a 0,5750 con `p_lethal_acentric = 0,10` y las roturas residuales dentro. **Ese ajuste
+no se adopta**, y la razón refuerza este plan: con residuales dentro, los 1,93 fragmentos excedentes
+no son deleciones consumadas sino cromosomas todavía partidos (sin residuales el término cae a 0,29),
+de modo que lo que se estaría ajustando es la probabilidad de que una rotura ABIERTA en la mitosis
+mate, y 0,10 no es defendible para eso: una rotura abierta en anafase da puente o pérdida.
+
+Dicho de otro modo, **0,10 compensa la ausencia de C**. Con un punto de control que retuviera, la
+célula llegaría a mitosis con ~0 roturas abiertas y `p = 1` sería correcto. Es el mismo diagnóstico
+que §5.1 por una vía independiente.
+
 ---
 
 ## 1. La trampa que hay que evitar: la condición de retención

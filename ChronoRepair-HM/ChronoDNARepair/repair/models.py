@@ -142,6 +142,28 @@ class CellModel:
             if self.aberrationScoringPoint not in ('g2m_gate', 'mitosis_exit'):
                 raise ValueError("aberrationScoringPoint must be 'g2m_gate' or 'mitosis_exit', got "
                                  f"{self.aberrationScoringPoint!r}")
+            # Per-class probability that one aberration costs the cell its reproductive capacity.
+            # All three at 1 (the default) reproduces the original rule, 'any aberration kills', and
+            # draws no random number at all, so the stream is untouched. -- HM
+            #
+            # They exist because the three classes behave very differently when transmitted, and the
+            # original rule treated them alike:
+            #   multicentric  anaphase bridge, breaks, lethal at the first or second division --
+            #                 killing the founder is approximately right.
+            #   ring          the same, plus loss through interlocking.
+            #   acentric      the fragment is lost at the first anaphase and the DAUGHTERS are
+            #                 deleted, not dead. Treating it as founder-lethal is the weakest of the
+            #                 three assumptions, and it is also the dominant term: with
+            #                 includeResidualBreaks it is 1.93 of the 2.25 aberrations per cell.
+            #
+            # pLethalAcentric is therefore the continuous version of what includeResidualBreaks does
+            # as a binary: the whole difference between its two settings is this one class.
+            for _k, _d in (('pLethalMulticentric', 1.0), ('pLethalRing', 1.0),
+                           ('pLethalAcentric', 1.0)):
+                _v = _d if (pars is None or _k not in pars) else float(pars[_k])
+                if not 0.0 <= _v <= 1.0:
+                    raise ValueError(f"{_k} must lie in [0, 1], got {_v}")
+                setattr(self, _k, _v)
             # includeResidualBreaks: whether a break end still unrejoined when the verdict is read
             # fragments the chromosome. MEDRAS includes residual breaks in its break list, and
             # biologically a cell entering mitosis with an open DSB does lose the acentric piece, so

@@ -219,6 +219,8 @@ class RunManager:
         self.nLethalMisrepair = 0
         self.damageHistory = []
         self.nCompletedMitoses = 0
+        self.nLethalAberrations = 0
+        self._aberrationsJudged = {'multicentrics': 0, 'rings': 0, 'excessFragments': 0}
         # How many times the karyotype was actually scored. With scoring at the exit from M a cell
         # that never reaches M is never scored, and so survives by default: this makes that visible
         # instead of letting it inflate the survival silently. -- HM
@@ -378,6 +380,8 @@ class RunManager:
             # Divisions the cell actually completed, i.e. M -> G1 transitions. -- HM
             self.nCompletedMitoses = 0
             self.nAberrationScorings = 0
+            self.nLethalAberrations = 0
+            self._aberrationsJudged = {'multicentrics': 0, 'rings': 0, 'excessFragments': 0}
             self.currentrun += 1
             self.messages.append('Cell ' + str(self.currentrun) + ' of ' + str(self.TotalRuns) + '...')
             if verbose > 0:
@@ -576,9 +580,34 @@ class RunManager:
         return True
 
     def _ScoreKaryotype(self):
-        """Classify the karyotype and record that a verdict was read from it. -- HM"""
+        """How many aberrations this cell carries that cost it its reproductive capacity. -- HM
+
+        With the three per-class probabilities at 1 this is just the aberration count, computed with
+        no random number at all, which is the original rule and keeps the stream untouched.
+
+        Below 1, each aberration is judged ONCE over the cell's life, not once per mitosis. The
+        bookkeeping is a high-water mark per class: a scoring draws only for aberrations in excess of
+        those already judged. Re-drawing every mitosis would make lethality depend on how often the
+        cell divides, which is exactly the defect that 'per_mitosis' has and that 'per_misrejoin' was
+        introduced to avoid; and a count that falls (a residual break finally rejoined) must not hand
+        out fresh chances to die either. An aberration already judged lethal stays lethal.
+        """
         self.nAberrationScorings += 1
-        return self.ClassifyAberrations().totalAberrations
+        counts = self.ClassifyAberrations()
+        model = self.cell.model
+        pByClass = (('multicentrics', getattr(model, 'pLethalMulticentric', 1.0)),
+                    ('rings', getattr(model, 'pLethalRing', 1.0)),
+                    ('excessFragments', getattr(model, 'pLethalAcentric', 1.0)))
+        if all(p >= 1.0 for _, p in pByClass):
+            return counts.totalAberrations
+        for name, p in pByClass:
+            n = int(getattr(counts, name))
+            new = n - self._aberrationsJudged[name]
+            if new > 0:
+                self._aberrationsJudged[name] = n
+                if p > 0.0:
+                    self.nLethalAberrations += int(np.sum(np.random.rand(new) < p))
+        return self.nLethalAberrations
 
     def _SameCut(self, betrackA, betrackB):
         """Whether two break ends are the two ends of one DSB. -- HM

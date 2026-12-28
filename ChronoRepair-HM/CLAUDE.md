@@ -530,6 +530,58 @@ summary prints how many cells were never scored, and it **warns above 5%** that 
 cells escaping the criterion rather than cells repairing. Zero on this grid; not necessarily on a
 shorter one or at a lower dose rate.
 
+### Per-class lethality (2026-12-28)
+
+`cellparams['pLethalMulticentric']`, `['pLethalRing']`, `['pLethalAcentric']` (INI
+`[mitotic_catastrophe] p_lethal_multicentric` / `_ring` / `_acentric`), **all 1.0 by default**, which
+is the original rule, "any aberration kills", and **draws no random number at all** so the stream is
+untouched. Verified bit-identical, 6 cells, both models.
+
+They exist because the three classes behave very differently when transmitted, while the original
+rule treated them alike -- and this model has no progeny, so transmission is invisible to it. A
+multicentric or a ring forms an anaphase bridge and is lethal at the first or second division, so
+killing the founder is approximately right. An acentric fragment is lost at the first anaphase and
+leaves the **daughters deleted, not dead**, which is much the weakest of the three assumptions and is
+also the dominant term: 1.93 of the 2.25 aberrations per cell with `include_residual_breaks = true`.
+So `pLethalAcentric` is the continuous version of what that binary does.
+
+Each aberration is judged **once over the cell's life, not once per mitosis** (a high-water mark per
+class in `_ScoreKaryotype`). Re-drawing per mitosis would make lethality depend on the number of
+divisions, which is the defect `per_misrejoin` exists to avoid; and the count can fall when a
+residual break is finally rejoined, which must not hand out fresh chances to die.
+
+Measured, 80 cells x 3, residual breaks included, the other two classes at 1.0:
+
+| `p_lethal_acentric` | SF | divisions/cell | excess fragments |
+|---|---|---|---|
+| 0.00 | 0.7083 +- 0.0295 | 2.64 | 0.65 |
+| 0.05 | 0.6375 +- 0.0445 | 2.48 | 0.93 |
+| **0.10** | **0.5750 +- 0.0468** | 2.30 | 1.10 |
+| 0.20 | 0.4792 +- 0.0471 | 2.05 | 1.43 |
+| 0.50 | 0.3167 +- 0.0328 | 1.64 | 1.73 |
+| 1.00 (default) | 0.1862 +- 0.0498 (800) | 1.35 | 1.93 |
+
+**The implementation checks itself** at `p = 0`, where only multicentrics and rings kill: 0.18 + 0.17
+= 0.35 per cell, so Poisson predicts 1 - exp(-0.35) = 0.295 and the measured mortality is 0.2917.
+Agreement to 0.004 confirms the draw-once bookkeeping.
+
+**The aberration columns are NOT comparable between rows**: they are read when the cell stops being
+simulated, so a high `p` kills early, while residual breaks are still numerous, and a low one lets
+the cell survive and repair them. That is why excess fragments *rise* with `p`.
+
+**Do not fit `pLethalAcentric` yet, and the reason matters.** With residual breaks included its 1.93
+excess fragments are not completed deletions at all -- they are chromosomes still broken, since the
+term falls to 0.29 without them. Fitting it in that configuration measures the probability that an
+*open break at mitosis* kills, not that losing an acentric fragment ends the lineage, and 0.10 is not
+a defensible value for the former: an open break at anaphase gives a bridge or a loss. The coherent
+reading is that 0.10 is **compensating for the absence of proposal C**: with a checkpoint that held,
+the cell would reach mitosis with ~0 open breaks and `p = 1` would be right.
+
+Note also that there are now **two configurations that land by different routes**, and one datum
+cannot distinguish them: no residual breaks with `p = 1` gives 0.5262 (0.67 sigma, no continuous
+parameter fitted) and residual breaks with `p = 0.10` gives 0.5750 (0.3 sigma, one fitted). The three
+probabilities are therefore left at 1.0 and used as instrumentation.
+
 ### What this does to the clonogenic mapping
 
 Scoring after the division removes the coincidence that `CLAUDE.md` records between dying and not

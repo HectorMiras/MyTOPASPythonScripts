@@ -637,6 +637,12 @@ if _mis_tot.sum() > 0:
                  f"{cfg.centromerePosition:g}, include_residual_breaks = "
                  f"{str(cfg.includeResidualBreaks).lower()}, scored at "
                  f"{cfg.aberrationScoringPoint}")
+        R.append(f"  p_lethal per class: multicentric {cfg.pLethalMulticentric:g}, ring "
+                 f"{cfg.pLethalRing:g}, acentric {cfg.pLethalAcentric:g}"
+                 + ("  (all 1: the original 'any aberration kills' rule, no draw)"
+                    if min(cfg.pLethalMulticentric, cfg.pLethalRing,
+                           cfg.pLethalAcentric) >= 1.0 else
+                    "  (drawn ONCE per aberration over the cell's life, not once per mitosis)"))
         # A cell never scored survives by default, which would inflate the survival silently. With
         # scoring at the exit from M that happens to any cell that does not reach M inside the grid.
         _nsc = [int(r.get('aberration_scorings', 0)) for r in results

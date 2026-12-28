@@ -322,6 +322,15 @@ class ExperimentConfig:
                                                bool, 'true')
         self.aberrationScoringPoint = self._choice('mitotic_catastrophe', 'aberration_scoring_point',
                                                    'aberration_scoring_point', default='mitosis_exit')
+        # Per-class lethality. All three at 1 is the original 'any aberration kills' rule.
+        self.pLethalMulticentric = self._get('mitotic_catastrophe', 'p_lethal_multicentric',
+                                             float, '1.0')
+        self.pLethalRing = self._get('mitotic_catastrophe', 'p_lethal_ring', float, '1.0')
+        self.pLethalAcentric = self._get('mitotic_catastrophe', 'p_lethal_acentric', float, '1.0')
+        for _k in ('pLethalMulticentric', 'pLethalRing', 'pLethalAcentric'):
+            if not 0.0 <= getattr(self, _k) <= 1.0:
+                raise ConfigError(f"[mitotic_catastrophe] {_k}: must lie in [0, 1], got "
+                                  f"{getattr(self, _k)}")
         if not 0.0 < self.centromerePosition < 1.0:
             raise ConfigError("[mitotic_catastrophe] centromere_position must lie strictly between "
                               f"0 and 1, got {self.centromerePosition}")
@@ -357,6 +366,9 @@ class ExperimentConfig:
             'centromerePosition': self.centromerePosition,
             'includeResidualBreaks': self.includeResidualBreaks,
             'aberrationScoringPoint': self.aberrationScoringPoint,
+            'pLethalMulticentric': self.pLethalMulticentric,
+            'pLethalRing': self.pLethalRing,
+            'pLethalAcentric': self.pLethalAcentric,
             'checkpointIntegrationWindowG1S': self.integrationWindowG1S,
             'checkpointIntegrationWindowG2M': self.integrationWindowG2M,
         }
