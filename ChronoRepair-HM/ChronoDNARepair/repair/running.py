@@ -219,6 +219,10 @@ class RunManager:
         self.nLethalMisrepair = 0
         self.damageHistory = []
         self.nCompletedMitoses = 0
+        # How many times the karyotype was actually scored. With scoring at the exit from M a cell
+        # that never reaches M is never scored, and so survives by default: this makes that visible
+        # instead of letting it inflate the survival silently. -- HM
+        self.nAberrationScorings = 0
         # How the misrejoins split by chromosome. Only an exchange between DIFFERENT chromosomes can
         # form a dicentric, which is what published cytogenetic yields count, so the two cases are
         # kept apart. Purely additive: nothing branches on these, so a run is bit-identical with and
@@ -373,6 +377,7 @@ class RunManager:
             self.damageHistory = []
             # Divisions the cell actually completed, i.e. M -> G1 transitions. -- HM
             self.nCompletedMitoses = 0
+            self.nAberrationScorings = 0
             self.currentrun += 1
             self.messages.append('Cell ' + str(self.currentrun) + ' of ' + str(self.TotalRuns) + '...')
             if verbose > 0:
@@ -569,6 +574,11 @@ class RunManager:
         self._RelocateFailedEnd(betrackB, interChrom)
         self._RegisterMisrepair(betrackA, betrackB, classifyByChromosome=False)
         return True
+
+    def _ScoreKaryotype(self):
+        """Classify the karyotype and record that a verdict was read from it. -- HM"""
+        self.nAberrationScorings += 1
+        return self.ClassifyAberrations().totalAberrations
 
     def _SameCut(self, betrackA, betrackB):
         """Whether two break ends are the two ends of one DSB. -- HM
@@ -825,7 +835,7 @@ class RunManager:
                 if (getattr(self.cell.model, 'mitoticCatastropheMode', '') == 'aberrations'
                         and getattr(self.cell.model, 'aberrationScoringPoint',
                                     'g2m_gate') == 'mitosis_exit'
-                        and self.ClassifyAberrations().totalAberrations > 0):
+                        and self._ScoreKaryotype() > 0):
                     self.cell.Surviving = False
                     self.cell.MitoticCatastrophe = True
                     self.cell.TimeOfDeath = (self.clock.CurrentTime
@@ -912,7 +922,7 @@ class RunManager:
                     # untouched and still decide at the gate. -- HM
                     lethalAberrations = 0
                 else:
-                    lethalAberrations = self.ClassifyAberrations().totalAberrations
+                    lethalAberrations = self._ScoreKaryotype()
             return self.cell.CheckpointG2M(dsb, len(self.misrepairedlist), len(self.chromosomeAberrations),
                                            self.nLethalMisrepair, lethalAberrations)
 

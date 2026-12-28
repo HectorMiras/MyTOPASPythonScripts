@@ -510,8 +510,49 @@ it could be. And **the coincidence between dying and not dividing disappears**: 
 now completed at least one mitosis, so divisions per cell go from 0.46 to 1.35 with almost no extra
 survivors, and the colony criterion stops tracking survival.
 
-`mitosis_exit` is kept but **not promoted to default**: it moves the result too little to be worth
-shifting the reference, and it is a modelling choice rather than a defect.
+**`mitosis_exit` is now the default**, and the earlier reasoning here ("not worth shifting the
+reference") was wrong twice over: the instant is mechanistically right, and the parameter is read
+**only in `aberrations` mode**, so changing it touches no calibration, neither production INI and
+none of the five AuNP scenarios. Verified: the production regression passes unchanged in both
+models. The reference it does shift is two diagnostic runs, re-run here. `g2m_gate` is kept.
+
+| 800 cells, `large_fragment_mbp` = 3 | gate | **exit from M (new default)** |
+|---|---|---|
+| SF, `include_residual_breaks = true` | 0.1650 +- 0.0467 | 0.1862 +- 0.0498 (7.5 sigma from 0.56) |
+| SF, `= false` | 0.5225 +- 0.0467 | **0.5262 +- 0.0505** (0.67 sigma) |
+| excess fragments/cell, true / false | 2.19 / 0.31 | 1.93 / 0.29 |
+| divisions/cell, true / false | 0.46 / 1.69 | 1.35 / 2.17 |
+| never scored | n/a | **0 of 800** in both |
+
+**The safeguard that the new default needs**: a cell that never reaches M is never scored and so
+survives by default. `RunManager.nAberrationScorings` counts the verdicts actually read, the stats
+summary prints how many cells were never scored, and it **warns above 5%** that such survival is
+cells escaping the criterion rather than cells repairing. Zero on this grid; not necessarily on a
+shorter one or at a lower dose rate.
+
+### What this does to the clonogenic mapping
+
+Scoring after the division removes the coincidence that `CLAUDE.md` records between dying and not
+dividing: every dead cell has now completed at least one mitosis. **That breaks a shortcut, not the
+mapping.** The assay scores reproductive capacity, so the observable was always
+`alive AND completed divisions >= N`, which is what `min_completed_mitoses` implements and which is
+unchanged in form -- a dead cell is excluded by the first condition however many divisions it made.
+What stops working is reading survival off the mean division count, since that average now mixes in
+divisions of cells about to die.
+
+Two obstacles remain, and the second is made worse by P4:
+
+- **The grid is too short**, which is only cost: 50 cells needs 5.6 divisions = 367 h against the
+  312 h the grid runs, so `min_completed_mitoses` cannot be set to what the assay actually demands.
+- **The model has no progeny.** It simulates one cell that cycles, not a colony that grows:
+  daughters are never instantiated, so aberrations are not transmitted. A dicentric in the founder
+  causes no breakage-fusion-bridge in its descendants. Under a misrejoin-count criterion `q` stood in
+  for the whole lineage; under an aberration criterion this matters a great deal, because the
+  dicentric is precisely the lesion whose lethality is inherited and amplified across divisions. So
+  **P4 makes the absent progeny a first-order problem.** Note also that `per_mitosis` had a crude
+  surrogate for transmission -- re-drawing lethality each mitosis makes k mitoses equivalent to k*M
+  misrejoins -- and both `per_misrejoin` and `aberrations` give it up in exchange for being right
+  about when the aberration is created.
 
 ### Relocated ends
 

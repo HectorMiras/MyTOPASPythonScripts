@@ -635,7 +635,20 @@ if _mis_tot.sum() > 0:
                  f"still unrejoined, over {_m('nFragments'):.1f} chromosome fragments")
         R.append(f"  large_fragment_mbp = {cfg.largeFragmentSizeMbp:g}, centromere_position = "
                  f"{cfg.centromerePosition:g}, include_residual_breaks = "
-                 f"{str(cfg.includeResidualBreaks).lower()}")
+                 f"{str(cfg.includeResidualBreaks).lower()}, scored at "
+                 f"{cfg.aberrationScoringPoint}")
+        # A cell never scored survives by default, which would inflate the survival silently. With
+        # scoring at the exit from M that happens to any cell that does not reach M inside the grid.
+        _nsc = [int(r.get('aberration_scorings', 0)) for r in results
+                if r.get('aberrations') is not None]
+        _never = sum(1 for n in _nsc if n == 0)
+        R.append(f"  karyotype verdicts read: {np.mean(_nsc):.2f} per cell; "
+                 f"NEVER SCORED, hence alive by default: {_never} of {len(_nsc)}")
+        if _never > 0.05 * max(1, len(_nsc)):
+            R.append("  WARNING. More than 5% of the cells were never scored, so this survival is")
+            R.append("  partly cells that escaped the criterion rather than cells that repaired.")
+            R.append("  With scoring at the exit from M, lengthen [time] schedule_h or compare")
+            R.append("  against aberration_scoring_point = g2m_gate before reading it.")
         R.append("  NOTE. In this mode q (misrejoins_at_half_lethality) is not read at all: the")
         R.append("  verdict is the karyotype, not a draw. What takes its place is large_fragment_mbp")
         R.append("  plus the centromere-at-midpoint assumption, so the lethality is not parameter-")

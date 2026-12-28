@@ -200,6 +200,13 @@ Dos apuntes sobre la medida, y el primero descarta el artefacto que había que v
   divisiones por célula suben de 0,46 a 1,35 sin que sobreviva casi nadie más, de modo que el criterio
   de colonia y el de supervivencia dejan de medir lo mismo.
 
-`mitosis_exit` es mecanísticamente el instante correcto y se queda implementado, pero **no se
-promueve a defecto**: cambia el resultado tan poco que no compensa mover la referencia de las
-corridas anteriores, y es una elección de modelado, no la corrección de un defecto.
+**`mitosis_exit` pasa a ser el defecto** (2026-12-28). El argumento de no promoverlo era flojo y
+además pasaba por alto lo decisivo: el parámetro **sólo se lee en modo `aberrations`**, así que mover
+el defecto no toca ninguna calibración, ni los dos INI de producción, ni los cinco escenarios de
+nanopartículas — la regresión de producción pasa sin cambios en los dos modelos. La referencia que sí
+mueve son dos corridas de diagnóstico, re-ejecutadas: SF 0,1862 ± 0,0498 con roturas residuales y
+**0,5262 ± 0,0505** sin ellas, 0,67 σ de 0,56. `g2m_gate` se mantiene para comparar.
+
+Con la salvaguarda que el nuevo defecto necesita: `nAberrationScorings` cuenta los veredictos leídos
+y el resumen avisa si más del 5 % de las células no se evaluaron nunca, porque ésas sobreviven por
+defecto. En esta rejilla son 0 de 800.

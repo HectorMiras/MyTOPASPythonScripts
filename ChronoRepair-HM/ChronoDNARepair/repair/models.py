@@ -124,16 +124,19 @@ class CellModel:
                 raise ValueError('largeFragmentSizeMbp must be a non-negative size in Mbp, got '
                                  f'{self.largeFragmentSizeMbp}')
             # Where the karyotype is scored, in 'aberrations' mode only. -- HM
-            #   'g2m_gate' (default): at the G2/M transition, which is where every other verdict is
-            #                 read. Simple, and what the mode did when it was first written.
-            #   'mitosis_exit': when the cell leaves M for G1, i.e. after the division rather than
-            #                 before it. This is the mechanistically right instant: an acentric
+            #   'mitosis_exit' (default): when the cell leaves M for G1, i.e. after the division
+            #                 rather than before it. The mechanistically right instant: an acentric
             #                 fragment is lost at anaphase, not at the gate, and in the hours between
-            #                 the two a break can still be rejoined. The model equates the two
-            #                 instants, which over-counts open breaks.
+            #                 the two a break can still be rejoined, so scoring at the gate
+            #                 over-counts open breaks.
+            #   'g2m_gate': at the G2/M transition, where every other verdict is read. What the mode
+            #                 did when first written; kept for comparison.
+            # CAUTION with 'mitosis_exit': a cell that never reaches M inside the time grid is never
+            # scored at all, and so survives by default. RunManager.nAberrationScorings counts the
+            # verdicts actually read, so that this cannot inflate the survival unnoticed.
             # The DSB thresholds (necrosis, apoptosis, arrest) are unaffected and stay at the gate.
             if pars is None or 'aberrationScoringPoint' not in pars:
-                self.aberrationScoringPoint = 'g2m_gate'
+                self.aberrationScoringPoint = 'mitosis_exit'
             else:
                 self.aberrationScoringPoint = str(pars['aberrationScoringPoint'])
             if self.aberrationScoringPoint not in ('g2m_gate', 'mitosis_exit'):

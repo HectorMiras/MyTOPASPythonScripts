@@ -321,7 +321,7 @@ class ExperimentConfig:
         self.includeResidualBreaks = self._get('mitotic_catastrophe', 'include_residual_breaks',
                                                bool, 'true')
         self.aberrationScoringPoint = self._choice('mitotic_catastrophe', 'aberration_scoring_point',
-                                                   'aberration_scoring_point', default='g2m_gate')
+                                                   'aberration_scoring_point', default='mitosis_exit')
         if not 0.0 < self.centromerePosition < 1.0:
             raise ConfigError("[mitotic_catastrophe] centromere_position must lie strictly between "
                               f"0 and 1, got {self.centromerePosition}")

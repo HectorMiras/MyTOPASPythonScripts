@@ -332,6 +332,7 @@ class CustomSimulator(BaseSimulator):
             'misrepair_declaredfailure_interchromosome': int(getattr(self.runManager, 'nDeclaredFailureInterChromosome', 0)),
             # Karyotype classification. None unless mitoticCatastropheMode is 'aberrations': the
             # reconstruction is only run when a verdict needs it. -- HM
+            'aberration_scorings': self.runManager.nAberrationScorings,
             'aberrations': (self.runManager.aberrationCounts.AsDict()
                             if getattr(self.runManager, 'aberrationCounts', None) is not None
                             else None),
