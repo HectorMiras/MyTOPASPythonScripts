@@ -257,15 +257,62 @@ zero, which is why its misrejoins are not tabulated per scenario. In short: amou
 come from the damage figures with no repair model at all, spatial arrangement from both models,
 the chromosome breakdown from `standard` alone.
 
-Those five runs carry no sigma on f, because at the time the script kept misrejoins
-only as an aggregate mean. Since 2026-12-24 it writes `chronorepair_misrejoins_*.csv` per cell and
-per repeat and prints the SEM of total, interchromosomal and f (f by a ratio estimator, which
-admits cells with no misrejoin at all); `docs/sf_error.py` reads it back with
-`misrejoins_con_error()`. Re-running the five points would put error bars on them.
+The five points were re-run on 2026-12-24 with per-cell output
+(`chronorepair_misrejoins_*.csv`, read back by `misrejoins_con_error()` in `docs/sf_error.py`),
+reproducing the earlier runs exactly, so they now carry errors: control 8.03 +- 0.39 misrejoins,
+0.72 +- 0.07 interchromosomal, f 0.090 +- 0.009 (f by a ratio estimator, which admits cells with
+no misrejoin at all). One comparison of sixteen exceeds 1.5 sigma: `cell1` dispersed sits 2.0
+sigma BELOW the control in interchromosomal misrejoins. Treat it as noise -- ~0.7 of sixteen are
+expected past 2 sigma, the sign is backwards for any AuNP mechanism, and `cell5` dispersed with
+five times the gold differs by 0.05 sigma -- but it is the least clean of the five.
 
 Caution with sample size: two 6-cell runs gave f = 0.000 exactly in both models. For `standard` that
 was wrong and for `foci_cycle` right, with no way to tell them apart at that size. Do not measure
 this with fewer than a few hundred misrejoins.
+
+### Correction to what was written here before
+
+"The misrejoins pair neighbouring DSB with a median genomic separation below 0.001 Mbp" is true of
+the **median** but hides a bimodal distribution: already at sigma = 0.25, half the intra-chromosomal
+events are sub-kbp and 7.6 % exceed 10 Mbp, up to 104 Mbp, with a mean of 3.4 Mbp. Likewise
+"91 % of what q acts on are small interstitial deletions" should read: ~88-91 % are
+intra-chromosomal, of which about half are sub-kbp and ~11 % exceed 3 Mbp. That came from
+instrumenting a single cell, which the median summarised fairly and the tail not at all.
+
+### `DSBid` does not identify a DSB, and the correct-rejoin test is now fixed (2026-12-28)
+
+`DoDSBRepair` decided a junction was *correct* by `betracks[i].DSBid == betracks[j].DSBid`, and that
+identifier **over-matches**: the damage map is rebuilt as a protracted exposure accumulates and its
+counter restarts, so `(chromosome, DSBid)` is reused -- measured on one cell, groups of 2, 4, 6 and
+even **14** break ends sharing one. Ends of two genuinely different DSB, admitted at different times,
+were therefore scored as a correct rejoin: **2 of 154** correct pairs in that cell.
+
+`BeTrack.CutId = (admission time, chromosome, DSBid)` does identify a cut -- exactly 2 ends in all
+159 groups of that cell -- and `RunManager._SameCut` now compares it at both call sites, keeping
+`DSBid` only as the fallback for the `mgmDamage` path, which builds no cut identity at all.
+
+**Not offered as an option**: the old test is a defect, not a modelling choice, and the precedent in
+this package is that defects (the dedup loop, the foci promotion, `sigmaDistance = 0`, the MMEJ
+`return`) are fixed outright.
+
+**Measured on the standard sample, 800 cells, and it changes nothing:**
+
+| | before (`DSBid`) | after (`CutId`) |
+|---|---|---|
+| SF | 0.5550 +- 0.0380 | **0.5550** +- 0.0396 |
+| misrejoins/cell | 8.03 +- 0.39 | 8.14 +- 0.39 (**0.28 sigma**) |
+| interchromosomal/cell | 0.72 +- 0.07 | 0.75 +- 0.08 (0.4 sigma) |
+| f | 0.090 | 0.092 |
+| implied dicentrics | 0.18 | 0.19 |
+
+So **no recalibration is needed and the five AuNP scenarios do not have to be re-run**: survival is
+identical to four decimal places and the misrejoin count moves by a quarter of its own error bar.
+Note also that the one-cell figure overstated the population effect by an order of magnitude
+(2 per cell there against +0.11 per cell over 800), which is the same small-sample trap this section
+warns about; the 6-cell check used as a regression here shows +0.67, well inside its own SEM of 1.3.
+
+Also: the two ends of one DSB are a few base pairs apart, not at the same base pair (146 of 151
+pairs), because the two strand lesions live at different map keys.
 
 ## The error bar on a simulated SF
 

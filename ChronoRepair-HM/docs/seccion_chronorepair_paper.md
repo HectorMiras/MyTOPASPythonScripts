@@ -159,29 +159,23 @@ relanzaron con `I125_cellsnp_exposure_standard.ini` cambiando sólo `damage_path
 
 | escenario | SF | malas reuniones | intercromosómicas | f |
 |---|---|---|---|---|
-| control | 0,5550 | 8,03 | 0,72 | 0,090 |
-| cell1 disperso | 0,5813 | 7,31 | 0,52 | 0,072 |
-| cell1 agregado | 0,5763 | 7,92 | 0,70 | 0,089 |
-| cell5 disperso | 0,5375 | 8,02 | 0,72 | 0,090 |
-| cell5 agregado | 0,5537 | 8,15 | 0,74 | 0,091 |
+| control | 0,5550 ± 0,0239 | 8,03 ± 0,39 | 0,72 ± 0,07 | 0,090 ± 0,009 |
+| cell1 disperso | 0,5813 ± 0,0197 | 7,31 ± 0,37 | 0,52 ± 0,06 | 0,072 ± 0,008 |
+| cell1 agregado | 0,5763 ± 0,0239 | 7,92 ± 0,33 | 0,71 ± 0,07 | 0,089 ± 0,009 |
+| cell5 disperso | 0,5375 ± 0,0237 | 8,02 ± 0,33 | 0,72 ± 0,07 | 0,090 ± 0,009 |
+| cell5 agregado | 0,5537 ± 0,0188 | 8,15 ± 0,35 | 0,75 ± 0,07 | 0,091 ± 0,009 |
 
 La agregación no produce exceso: agregado está por encima de disperso en `cell1` y empatado en
 `cell5`. El único escenario que se desvía, `cell1 disperso`, lo hace **coherentemente en los dos
 observables** —menos malas reuniones y más supervivencia—, que es una sola fluctuación del
 muestreo de esas 80 células, no dos.
 
-> **Aviso: las cifras de la tabla no llevan σ.** Cuando se corrieron, el script guardaba las malas
-> reuniones sólo como media agregada, no por célula, así que su varianza no se podía descomponer
-> como la de la SF. El error binomial sobre los ~5800 sucesos daría ±0,004, pero subestimaría por
-> el mismo motivo que subestimaba el de la SF: ignora la agrupación por célula. Por eso el texto
-> del paper da rangos y una comparación cualitativa entre disperso y agregado, y **no** afirma
-> significación estadística sobre `f`.
->
-> **Ya se puede medir.** Desde el 2026-12-24 el script escribe
-> `chronorepair_misrejoins_*.csv` con las malas reuniones por célula y por repetición, imprime la
-> EEM de las tres cantidades en el resumen, y `docs/sf_error.py` trae
-> `misrejoins_con_error()` para leerlas. Relanzar los cinco puntos daría las σ; mientras no se
-> haga, la redacción de arriba es la correcta, porque no afirma más de lo medido.
+> **Sobre el punto que no sale limpio.** `cell1 disperso` queda a 2,0 σ por debajo del control en
+> intercromosómicas, la única de las dieciséis comparaciones que pasa de 1,5 σ. Es compatible con
+> azar (se esperan ~0,7 por encima de 2 σ entre dieciséis), el signo va al revés de cualquier
+> mecanismo —*menos* intercambios con oro que sin él— y `cell5 disperso`, con cinco veces más
+> oro, da una diferencia de 0,05 σ. El texto del paper da rangos y no afirma significación sobre
+> ningún punto, que es lo que estos datos sostienen; el detalle está en §5 del informe.
 
 La figura la genera `docs/fig_paper_sf_scenarios.py`; las barras salen de `docs/sf_error.py`. El
 detalle de por qué la EEM es ésa y no `sd/√10` está en §4 del informe
